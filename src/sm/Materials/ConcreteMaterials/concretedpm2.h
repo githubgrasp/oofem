@@ -1260,6 +1260,9 @@ public:
     /// Compute damage parameter in compression.
     virtual double computeDamageParamCompression(double equivStrain, double kappaOne, double kappaTwo, double omegaOld, double rateFactor, GaussPoint *gp) const;
 
+    /// Norm of the strain tensor; the shear components of strain are engineering strains.
+    double computePlasticStrainNormForDamage(const FloatArrayF< 6 > &strain) const;
+
     /// Compute equivalent strain value for tension.
     double computeDeltaPlasticStrainNormTension(double tempKappaD, double kappaD, GaussPoint *gp) const;
 

@@ -19,9 +19,9 @@ PiecewiseLinFunction 1 t 2 0.0 8.0 f(t) 2 0.0 1.0
 ## cracking, damageTension -> 0.22). A compressive normal stress develops from plastic dilatancy.
 ## Checks sxy (component 6) and the induced sxx (component 1).
 ## damage onset (step 4)
-#ELEMENT tStep 4 number 1 gp 1 keyword 1 component 6 value 2.57953049e+06
-#ELEMENT tStep 4 number 1 gp 1 keyword 1 component 1 value -5.74992494e+05
+#ELEMENT tStep 4 number 1 gp 1 keyword 1 component 6 value 2.58029646e+06
+#ELEMENT tStep 4 number 1 gp 1 keyword 1 component 1 value -5.74226522e+05
 ## damaged (step 8)
-#ELEMENT tStep 8 number 1 gp 1 keyword 1 component 6 value 3.88823779e+06
-#ELEMENT tStep 8 number 1 gp 1 keyword 1 component 1 value -1.91671462e+06
+#ELEMENT tStep 8 number 1 gp 1 keyword 1 component 6 value 3.89115268e+06
+#ELEMENT tStep 8 number 1 gp 1 keyword 1 component 1 value -1.91379974e+06
 #%END_CHECK%

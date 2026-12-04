@@ -1718,6 +1718,16 @@ ConcreteDPM2::updateRateFactor(double alpha,
 
 
 double
+ConcreteDPM2::computePlasticStrainNormForDamage(const FloatArrayF< 6 > &strain) const
+{
+    // Norm of the strain tensor. Shear components are engineering strains (gamma = 2 eps).
+    double normal = strain.at(1) * strain.at(1) + strain.at(2) * strain.at(2) + strain.at(3) * strain.at(3);
+    double shear = strain.at(4) * strain.at(4) + strain.at(5) * strain.at(5) + strain.at(6) * strain.at(6);
+    return sqrt(normal + 0.5 * shear);
+}
+
+
+double
 ConcreteDPM2::computeDeltaPlasticStrainNormTension(double tempKappaD, double kappaD, GaussPoint *gp) const
 {
     auto status = static_cast< ConcreteDPM2Status * >( this->giveStatus(gp) );
@@ -1738,9 +1748,9 @@ ConcreteDPM2::computeDeltaPlasticStrainNormTension(double tempKappaD, double kap
         // fraction of the increment beyond e0 (zero if e0 is not reached)
         factor = max(0., 1. - ( e0 - kappaD ) / ( tempKappaD - kappaD ) );
         deltaPlasticStrain *= factor;
-        deltaPlasticStrainNorm = norm(deltaPlasticStrain);
+        deltaPlasticStrainNorm = computePlasticStrainNormForDamage(deltaPlasticStrain);
     } else {
-        deltaPlasticStrainNorm = norm(deltaPlasticStrain);
+        deltaPlasticStrainNorm = computePlasticStrainNormForDamage(deltaPlasticStrain);
     }
 
     return deltaPlasticStrainNorm;
@@ -1765,9 +1775,9 @@ ConcreteDPM2::computeDeltaPlasticStrainNormCompression(double tempAlpha, double 
     } else if ( tempKappaD > e0 * ( 1. - yieldTolDamage ) && kappaD < e0 * ( 1. - yieldTolDamage ) ) {
         double factor = max(0., 1. - ( e0 - kappaD ) / ( tempKappaD - kappaD ) );
         deltaPlasticStrain *= factor;
-        deltaPlasticStrainNorm = norm(deltaPlasticStrain);
+        deltaPlasticStrainNorm = computePlasticStrainNormForDamage(deltaPlasticStrain);
     } else {
-        deltaPlasticStrainNorm = norm(deltaPlasticStrain);
+        deltaPlasticStrainNorm = computePlasticStrainNormForDamage(deltaPlasticStrain);
     }
 
     double tempKappaP = status->giveTempKappaP();
