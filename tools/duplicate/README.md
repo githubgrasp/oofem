@@ -15,7 +15,9 @@ Typical pipeline:
 ## Usage
 
     duplicate inputfile outputfile [--2d | --3d] [--diameter <d>] [--bond <cs> <mat>]
-              [--link latticelink3d|intelpoint] [--zone-mat <axis> <lo> <hi> <cs> <mat>]...
+              [--link latticelink3d|intelpoint|latticespoke3d] [--spokes <n>]
+              [--spoke-phase fixed <deg> | random <seed> | golden <deg>]
+              [--zone-mat <axis> <lo> <hi> <cs> <mat>]...
 
 | option | meaning | default |
 |---|---|---|
@@ -23,6 +25,9 @@ Typical pipeline:
 | `--diameter <d>` | bond diameter written to every link (bond area = pi d length). For n bars lumped into one truss, use n times the bar diameter. | 0.016 |
 | `--bond <cs> <mat>` | cross section and material of the links | 4 4 |
 | `--link <type>` | 3D link element: `latticelink3d` (six DOFs per node, e.g. `latticecs` + `latticeslip`) or `intelpoint` (translations only, `interfacecs` + `linkslip`). `bondlink3dtruss`, removed from OOFEM, is accepted as an alias for `intelpoint` with a warning. Ignored in 2D (always `intelpoint`). | latticelink3d |
+| `--spokes <n>` | `latticespoke3d` only: links per bar node (at least 3) | 4 |
+| `--spoke-phase <mode> <v>` | `latticespoke3d` only: angle of the first link at each bar node. `fixed <deg>`: same angle everywhere; `random <seed>`: uniform in [0, 360/n) deg per bar node; `golden <deg>`: start angle advanced by the golden angle (137.5 deg) from bar node to bar node (ascending node id). 0 deg is the projection of global x on the cross-section plane (global y for bars nearly parallel to x). | `fixed 0` |
+| `--bar-cs <cs>` | repeatable, 3D: only `truss3d`/`lattice3d` elements with these cross sections are bars; the other ones (e.g. truss hoops of a confining tube) are copied unchanged and get no links | all are bars |
 | `--zone-mat <axis> <lo> <hi> <cs> <mat>` | repeatable: bond length in the band `[lo,hi]` of the `<axis>` (x/y/z) coordinate gets `<cs> <mat>` instead; first match wins. The tributary length of a bar node (one half of each adjacent bar element) is assigned half by half, by the midpoint of each half, so a band edge at a bar node is placed exactly there: that node gets one link per material (same duplicate), each with its part of the length. Use it for a debonded portion (e.g. the loaded-end sleeve of a lap splice): the link stays, so the bar remains laterally constrained, but it points at a zero-bond material. | none |
 
 
@@ -38,7 +43,8 @@ surface) and `normal` = that direction vector; `latticelink3d` links take
 ## 3D mode
 
 - Bar elements: `truss3d`, `lattice3d` (frame; replaces the obsolete
-  `latticeframe3d`). Continuum: `ltrspace`. All `lattice3d` records are
+  `latticeframe3d`). Continuum: `ltrspace`. `latticecontact3d` records (e.g. a
+  support plate made by `interface --free` before `duplicate`) are kept as they are. All `lattice3d` records are
   treated as bars, so this mode is not meant for lattice models of the
   concrete itself.
 - With `--link intelpoint` the duplicate of every bar node is
@@ -60,6 +66,22 @@ surface) and `normal` = that direction vector; `latticelink3d` links take
   `interfacecs`).
 - Writes `Set 1` (bars), `Set 2` (links), `Set 3` (other elements) and the
   fixed sets `Set 4 nodes 1 9`, `Set 5 nodes 1 12`.
+
+## Spoke links (`--link latticespoke3d`)
+
+For frame (`lattice3d`) bars only. Instead of one duplicate per bar node, each
+bar node gets `n` hanging nodes (`dofType 3 2 2 2`) on the bar surface, at
+radius d/2 and angles phase + 360 k/n deg about the bar axis. Each is joined to
+the bar node by a `latticespoke3d` (rigid arm from the bar node, normal =
+radial), with `area` = pi d L / n, L being the tributary length, and `axis` =
+bar direction, so that jump/traction component 1 is radial, 2 axial and 3
+circumferential. The material is
+a lattice material with the three-component contact path, e.g.
+`latticebondplast` (normal = radial opening/closing, shears = axial and
+circumferential slip), on a `latticecs`. Dilatancy of the bond law then loads
+the concrete radially. Bar nodes split by `--zone-mat` get one set of links per
+material, sharing the same surface nodes. The chosen n and phase are printed to
+stderr.
 
 ## 2D mode
 

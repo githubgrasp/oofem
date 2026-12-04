@@ -9,6 +9,8 @@
 #include <regex>
 #include <algorithm>
 #include <map>  
+#include <random>
+#include <limits>
 
 using namespace std;
 
@@ -33,6 +35,18 @@ struct Vec3 {
 
     Vec3 operator/(double val) const {
         return Vec3(x / val, y / val, z / val);
+    }
+
+    Vec3 operator*(double val) const {
+        return Vec3(x * val, y * val, z * val);
+    }
+
+    double dot(const Vec3& o) const {
+        return x * o.x + y * o.y + z * o.z;
+    }
+
+    Vec3 cross(const Vec3& o) const {
+        return Vec3(y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x);
     }
 
     double norm() const {
@@ -336,7 +350,9 @@ int main(int argc, char *argv[]) {
     if (argc < 3) {
         cerr << "Usage: " << argv[0]
              << " inputfile outputfile [--2d | --3d] [--diameter <d>] [--bond <cs> <mat>]"
-             << " [--link latticelink3d|intelpoint] [--zone-mat <axis> <lo> <hi> <cs> <mat>]..." << endl;
+             << " [--link latticelink3d|intelpoint|latticespoke3d] [--spokes <n>]"
+             << " [--spoke-phase fixed <deg> | random <seed> | golden <deg>] [--bar-cs <cs>]..."
+             << " [--zone-mat <axis> <lo> <hi> <cs> <mat>]..." << endl;
         return 1;
     }
 
@@ -354,6 +370,11 @@ int main(int argc, char *argv[]) {
     int bondCS = 4, bondMat = 4;  // default bond section / material
     int forceDim = 0;          // 0 = detect from the domain record, 2 or 3 = forced
     std::string linkType = "latticelink3d";  // 3D link element (--link)
+    int nSpokes = 4;                 // links per bar node (--spokes, latticespoke3d only)
+    std::string spokePhase = "fixed";  // fixed | random | golden (--spoke-phase)
+    double spokePhase0 = 0.;         // start angle [deg] (fixed, golden)
+    unsigned spokeSeed = 1;          // random generator seed (random)
+    std::set<int> barCS;             // --bar-cs: only bars with these cross sections (3D)
     for (int a = 3; a < argc; ++a) {
         std::string opt = argv[a];
         if (opt == "--diameter") {
@@ -371,7 +392,7 @@ int main(int argc, char *argv[]) {
             bondMat = std::stoi(argv[++a]);
         } else if (opt == "--link") {
             if (a + 1 >= argc) {
-                cerr << "Error: --link needs latticelink3d or intelpoint" << endl;
+                cerr << "Error: --link needs latticelink3d, intelpoint or latticespoke3d" << endl;
                 return 1;
             }
             linkType = lowerCase(argv[++a]);
@@ -380,10 +401,40 @@ int main(int argc, char *argv[]) {
                 cerr << "Warning: bondlink3dtruss was removed from OOFEM, writing intelpoint instead" << endl;
                 linkType = "intelpoint";
             }
-            if (linkType != "latticelink3d" && linkType != "intelpoint") {
-                cerr << "Error: --link must be latticelink3d or intelpoint" << endl;
+            if (linkType != "latticelink3d" && linkType != "intelpoint" && linkType != "latticespoke3d") {
+                cerr << "Error: --link must be latticelink3d, intelpoint or latticespoke3d" << endl;
                 return 1;
             }
+        } else if (opt == "--spokes") {
+            if (a + 1 >= argc) {
+                cerr << "Error: --spokes needs <n>" << endl;
+                return 1;
+            }
+            nSpokes = std::stoi(argv[++a]);
+            if (nSpokes < 3) {
+                cerr << "Error: --spokes needs at least 3 links" << endl;
+                return 1;
+            }
+        } else if (opt == "--spoke-phase") {
+            if (a + 2 >= argc) {
+                cerr << "Error: --spoke-phase needs fixed <deg>, random <seed> or golden <deg>" << endl;
+                return 1;
+            }
+            spokePhase = lowerCase(argv[++a]);
+            if (spokePhase == "random") {
+                spokeSeed = (unsigned) std::stoul(argv[++a]);
+            } else if (spokePhase == "fixed" || spokePhase == "golden") {
+                spokePhase0 = std::stod(argv[++a]);
+            } else {
+                cerr << "Error: --spoke-phase must be fixed, random or golden" << endl;
+                return 1;
+            }
+        } else if (opt == "--bar-cs") {
+            if (a + 1 >= argc) {
+                cerr << "Error: --bar-cs needs <cs>" << endl;
+                return 1;
+            }
+            barCS.insert(std::stoi(argv[++a]));
         } else if (opt == "--2d") {
             forceDim = 2;
         } else if (opt == "--3d") {
@@ -460,7 +511,10 @@ std::vector<LinkInfo> linkInfos;
             iss >> id;
             nodes[id] = {id, line};
             nextNodeId = max(nextNodeId, id);
-        } else if (ltype == "ltrspace" || ltype == "truss3d" || ltype == "lattice3d") {
+        } else if (ltype == "ltrspace" || ltype == "truss3d" || ltype == "lattice3d"
+                   || ltype == "latticecontact3d") {
+            // latticecontact3d: e.g. a frictional support plate from interface --free;
+            // kept as it is (not a bar)
             int id;
             iss >> id;
             elements[id] = {id, ltype, line};
@@ -471,6 +525,22 @@ std::vector<LinkInfo> linkInfos;
             restLines.push_back(line);
         }
     }
+
+    // Bar = truss3d or lattice3d element; with --bar-cs only those cross sections.
+    auto isBar = [&](const ElementEntry& e) {
+        if (e.type != "truss3d" && e.type != "lattice3d") return false;
+        if (barCS.empty()) return true;
+        std::istringstream iss(e.line);
+        std::string tok;
+        while (iss >> tok) {
+            if (lowerCase(tok) == "crosssect") {
+                int cs;
+                iss >> cs;
+                return barCS.count(cs) > 0;
+            }
+        }
+        return false;
+    };
 
     std::unordered_map<int, Vec3> nodeCoords;
 std::unordered_map<int, std::vector<std::pair<int, Vec3>>> nodeToElementDirs;
@@ -487,7 +557,7 @@ for (const auto& [id, node] : nodes) {
 
 // Build map: node -> list of (element ID, dir vector)
 for (const auto& [id, elem] : elements) {
-    if (elem.type != "truss3d" && elem.type != "lattice3d") continue;
+    if (!isBar(elem)) continue;
 
     std::istringstream iss(elem.line);
     std::string dummy;
@@ -504,15 +574,35 @@ for (const auto& [id, elem] : elements) {
 
 // Loop over all truss3d and lattice3d (frame) elements
     for (const auto& [eid, elem] : elements) {
-        if (elem.type != "truss3d" && elem.type != "lattice3d") continue;
+        if (!isBar(elem)) continue;
 
         std::istringstream iss(elem.line);
         std::string dummy;
         int id, mat, cs, n1, n2;
         iss >> dummy >> id >> dummy >> dummy >> n1 >> n2;
 
+        if (linkType == "latticespoke3d" && elem.type != "lattice3d") {
+            cerr << "Error: latticespoke3d needs frame (lattice3d) bars; element " << id
+                 << " is " << elem.type << endl;
+            return 1;
+        }
+
         for (int origId : {n1, n2}) {
             if (duplicatedNodeMap.count(origId)) continue; // already duplicated
+
+            if (linkType == "latticespoke3d") {
+                // The surface nodes are generated after the tributary lengths are known.
+                duplicatedNodeMap[origId] = 0;
+                LinkInfo link;
+                link.id = ++nextElementId;
+                link.originalNodeId = origId;
+                link.newNodeId = 0;
+                link.diameter = diameter;
+                link.crossSect = bondCS;
+                link.mat = bondMat;
+                linkInfos.push_back(link);
+                continue;
+            }
 
             int newId = ++nextNodeId;
             duplicatedNodeMap[origId] = newId;
@@ -669,7 +759,105 @@ if (!zones.empty()) {
     linkInfos.insert(linkInfos.end(), split.begin(), split.end());
 }
 
+// latticespoke3d: nSpokes links per bar node, from the bar node to hanging nodes
+// on the bar surface (radius d/2) at angles theta_k = phase + 2 pi k / n about the
+// bar axis. theta = 0 is the projection of the global x axis on the cross-section
+// plane (global y if the bar is nearly parallel to x). The phase per bar node is
+// fixed, random (uniform in [0, 2 pi / n), seeded) or advances by the golden angle
+// from node to node (bar nodes in ascending id). Each link carries the bond area
+// pi d L / n of its bar node; links of different --zone-mat parts of one node share
+// the surface nodes.
+if (linkType == "latticespoke3d") {
+    // Element ids of the links are reassigned: n per LinkInfo.
+    int firstLinkId = std::numeric_limits<int>::max();
+    for (const auto& link : linkInfos) firstLinkId = std::min(firstLinkId, link.id);
+    nextElementId = firstLinkId - 1;
+
+    std::set<int> barNodes;
+    for (const auto& link : linkInfos) barNodes.insert(link.originalNodeId);
+
+    std::mt19937 rng(spokeSeed);
+    std::uniform_real_distribution<double> uni(0., 2. * M_PI / nSpokes);
+    const double golden = M_PI * (3. - std::sqrt(5.));  // 137.5 deg
+
+    std::map<int, std::vector<int>> surfaceNodes;  // bar node -> its n hanging nodes
+    int k = 0;
+    for (int barNode : barNodes) {
+        Vec3 t(0, 0, 0);
+        for (const auto& link : linkInfos) {
+            if (link.originalNodeId == barNode) {
+                t = link.dirVector;
+                break;
+            }
+        }
+        if (t.norm() < 1e-12) {
+            cerr << "Error: bar node " << barNode << " has no bar direction" << endl;
+            return 1;
+        }
+        Vec3 ref = (std::fabs(t.x) < 0.9) ? Vec3(1, 0, 0) : Vec3(0, 1, 0);
+        Vec3 e1 = (ref - t * ref.dot(t)).normalized();
+        Vec3 e2 = t.cross(e1).normalized();
+
+        double phase = spokePhase0 * M_PI / 180.;
+        if (spokePhase == "random") {
+            phase = uni(rng);
+        } else if (spokePhase == "golden") {
+            phase += k * golden;
+        }
+        ++k;
+
+        const Vec3& c = nodeCoords[barNode];
+        const double r = 0.5 * diameter;
+        for (int s = 0; s < nSpokes; ++s) {
+            double th = phase + 2. * M_PI * s / nSpokes;
+            Vec3 p = c + ( e1 * std::cos(th) + e2 * std::sin(th) ) * r;
+            int newId = ++nextNodeId;
+            std::ostringstream newLine;
+            newLine.precision(10);
+            newLine << "hangingnode " << newId
+                    << " coords 3 " << p.x << " " << p.y << " " << p.z
+                    << " dofType 3 2 2 2";
+            nodes[newId] = {newId, newLine.str()};
+            surfaceNodes[barNode].push_back(newId);
+        }
+    }
+
+    std::vector<LinkInfo> spokes;
+    for (const auto& link : linkInfos) {
+        for (int surf : surfaceNodes[link.originalNodeId]) {
+            LinkInfo l = link;
+            l.id = ++nextElementId;
+            l.newNodeId = surf;
+            spokes.push_back(l);
+        }
+    }
+    linkInfos = spokes;
+
+    for (const auto& link : linkInfos) {
+        char area[32];
+        snprintf(area, sizeof(area), "%.6e", M_PI * link.diameter * link.length / nSpokes);
+        std::ostringstream ss;
+        ss << "latticespoke3d " << link.id
+           << " nodes 2 " << link.originalNodeId << " " << link.newNodeId
+           << " crossSect " << link.crossSect << " mat " << link.mat
+           << " area " << area
+           << " axis 3 " << link.dirVector.x << " " << link.dirVector.y << " " << link.dirVector.z;
+        linkLines.push_back(ss.str());
+    }
+
+    cerr << "duplicate: latticespoke3d, " << nSpokes << " links per bar node, phase " << spokePhase;
+    if (spokePhase == "random") {
+        cerr << " seed " << spokeSeed;
+    } else {
+        cerr << " " << spokePhase0 << " deg";
+    }
+    cerr << ", " << barNodes.size() << " bar nodes, " << linkInfos.size() << " links" << endl;
+}
+
 for (auto& link : linkInfos) {
+    if (linkType == "latticespoke3d") {
+        break;
+    }
     if (linkType == "intelpoint") {
         linkLines.push_back(intelPointRecord(link));
         continue;
@@ -744,7 +932,7 @@ for (auto& link : linkInfos) {
     vector<int> trussOrFrameElems, linkElems, otherElems;
 
     for (const auto& [id, elem] : elements) {
-        if (elem.type == "truss3d" || elem.type == "lattice3d") {
+        if (isBar(elem)) {
             trussOrFrameElems.push_back(id);
         } else {
             otherElems.push_back(id);
