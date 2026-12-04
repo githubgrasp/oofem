@@ -1,4 +1,5 @@
 #include"xmlutil.h"
+#include<algorithm>
 #include<fstream>
 #include<list>
 namespace oofem::xmlutil {
