@@ -512,9 +512,10 @@ std::vector<LinkInfo> linkInfos;
             nodes[id] = {id, line};
             nextNodeId = max(nextNodeId, id);
         } else if (ltype == "ltrspace" || ltype == "truss3d" || ltype == "lattice3d"
-                   || ltype == "latticecontact3d") {
-            // latticecontact3d: e.g. a frictional support plate from interface --free;
-            // kept as it is (not a bar)
+                   || ltype == "latticecontact3d" || ltype == "intelpoint"
+                   || ltype == "latticelink3d" || ltype == "latticespoke3d") {
+            // Contacts and links already in the input (e.g. a frictional support plate
+            // from interface --free, or tube links) are kept as they are (not bars).
             int id;
             iss >> id;
             elements[id] = {id, ltype, line};
