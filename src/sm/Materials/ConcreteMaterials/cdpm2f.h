@@ -135,7 +135,6 @@ protected:
     double alpha = 0.;
     /// fibre parameters for the input value of alpha (used if alpha is not random)
     FibreParameters inputParameters;
-    double ap = 0.;
     ///parameter affecting the hardening response.
     double xi = 0.;
     double deltaUl = 0.;
