@@ -8,6 +8,7 @@ set (lm_elements
     Elements/latticelink2d.C
     Elements/latticelink3d.C
     Elements/latticecontact3d.C
+    Elements/latticespoke3d.C
     Elements/latticelink3dboundary.C
     Elements/lattice3dnl.C
     Elements/latticelink3dnl.C
