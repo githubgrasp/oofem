@@ -24,6 +24,21 @@ double count.
     interface in.in out.in --bodies 1,2,3 --contact-cs 9 --contact-mat 9 \
               --pair 1:2 --pair 1:3
 
+  Bar contacts sliding along the bar: --bar-axis-normals <cs> <radius> makes the
+  contact normals of body <cs> perpendicular to the local bar axis. The flat
+  triangles of a meshed round bar are tilted along the axis; inside the bar the
+  tilts above and below a node cancel in the averaged node normal, but at bar
+  ends (and where the ring spacing changes) they do not. The remaining axial
+  component n_z turns an axial slip s into a fictitious normal displacement
+  n_z*s, i.e. artificial interlock. The local axis is the principal direction of
+  the body's interface nodes within <radius> (about 3 bar diameters; the sphere
+  is re-centred on the axis line, so it also works at bar ends and along gentle
+  bends). Several bars in the same cross-section are separated by tet
+  connectivity, so a neighbouring bar never enters the estimate. Contacts with
+  |n.axis| > cos 45 deg (end caps) keep their normal.
+    interface in.in out.in --bodies 1,2 --contact-cs 3 --contact-mat 3 \
+              --split-angle 60 --bar-axis-normals 2 0.048
+
   Legacy 2-body form (equivalent to --bodies A,B):
   interface in.in out.in --sideA-cs A --sideB-cs B --contact-cs C --contact-mat M [--no-set]
 

@@ -32,6 +32,11 @@
 //     --contact-cs/--contact-mat. With one or more --pair, only the listed pairs
 //     get contacts (nodes are still split by full incidence); P:Q:cs:mat overrides
 //     the cross-section/material for that pair.
+//     --bar-axis-normals cs radius: for contacts of body cs (a bar), remove the
+//     local bar-axis component from the node normal. The axis is the principal
+//     direction of that body's interface nodes within radius (about 3 bar
+//     diameters). On a faceted bar surface the averaged node normals tilt along
+//     the axis at bar ends; under slip the tilt acts as artificial interlock.
 //
 // Usage (internal, legacy 2-body form, equivalent to --bodies A,B):
 //   interface in.in out.in --sideA-cs A --sideB-cs B --contact-cs C --contact-mat M [--no-set]
@@ -49,6 +54,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <functional>
 
 using namespace std;
 
@@ -109,6 +115,43 @@ static string formatRanges(vector<int> ids)
 }
 
 static double coordAxis(const Vec3 &p, int axis) { return axis == 1 ? p.x : ( axis == 2 ? p.y : p.z ); }
+
+// Eigen-decomposition of a symmetric 3x3 matrix (cyclic Jacobi). Returns the
+// eigenvalues in descending order and the matching unit eigenvectors.
+static void symEigen3(double a[3][3], double lam[3], Vec3 vec[3])
+{
+    double v[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+    for ( int sweep = 0; sweep < 50; ++sweep ) {
+        double off = fabs(a[0][1]) + fabs(a[0][2]) + fabs(a[1][2]);
+        if ( off < 1e-30 ) break;
+        for ( int p = 0; p < 2; ++p ) {
+            for ( int q = p + 1; q < 3; ++q ) {
+                if ( fabs(a[p][q]) < 1e-300 ) continue;
+                double theta = ( a[q][q] - a[p][p] ) / ( 2. * a[p][q] );
+                double t = ( theta >= 0 ? 1. : -1. ) / ( fabs(theta) + sqrt(theta * theta + 1.) );
+                double c = 1. / sqrt(t * t + 1.), s = t * c;
+                for ( int k = 0; k < 3; ++k ) {          // A <- A J
+                    double akp = a[k][p], akq = a[k][q];
+                    a[k][p] = c * akp - s * akq; a[k][q] = s * akp + c * akq;
+                }
+                for ( int k = 0; k < 3; ++k ) {          // A <- J^T A
+                    double apk = a[p][k], aqk = a[q][k];
+                    a[p][k] = c * apk - s * aqk; a[q][k] = s * apk + c * aqk;
+                }
+                for ( int k = 0; k < 3; ++k ) {          // V <- V J
+                    double vkp = v[k][p], vkq = v[k][q];
+                    v[k][p] = c * vkp - s * vkq; v[k][q] = s * vkp + c * vkq;
+                }
+            }
+        }
+    }
+    int idx[3] = { 0, 1, 2 };
+    sort(idx, idx + 3, [&](int i, int j) { return a[i][i] > a[j][j]; });
+    for ( int k = 0; k < 3; ++k ) {
+        lam[k] = a[idx[k]][idx[k]];
+        vec[k] = Vec3(v[0][idx[k]], v[1][idx[k]], v[2][idx[k]]).normalized();
+    }
+}
 
 // Remove a "bc <ndof> <v1..vndof>" clause from a node token list, if present.
 static vector<string> stripBC(const vector<string> &t)
@@ -195,6 +238,12 @@ int main(int argc, char **argv)
     // a z-band. First matching zone wins; mesh-size independent (keyed on coords).
     struct ZoneMat { int axis; double lo, hi; int cs, mat; };
     vector<ZoneMat> zoneMats;
+    // bar-axis normals: for contacts of body `barAxisCS`, remove the local bar-axis
+    // component from the node normal (axis = principal direction of the bar nodes
+    // within `barAxisRadius`). Faceted bar surfaces give tilted node normals at bar
+    // ends and uneven ring spacing; under axial slip the tilt acts as interlock.
+    int barAxisCS = -1;
+    double barAxisRadius = 0.;
     vector<string> pos;
 
     // "3,7,9" or "3 7 9" -> {3,7,9}
@@ -234,6 +283,11 @@ int main(int argc, char **argv)
             int zcs = stoi(need("--zone-mat")), zmat = stoi(need("--zone-mat"));
             zoneMats.push_back({ axis, lo, hi, zcs, zmat });
         }
+        else if ( a == "--bar-axis-normals" ) {
+            barAxisCS     = stoi(need("--bar-axis-normals"));
+            barAxisRadius = stod(need("--bar-axis-normals"));
+            if ( barAxisRadius <= 0. ) { cerr << "--bar-axis-normals needs <cs> <radius> with radius > 0\n"; return 1; }
+        }
         else if ( a == "--bc-to-dup" )       bcToDup    = true;
         else if ( a == "--no-set" )          addSet     = false;
         else if ( a == "--free" )            freeMode   = true;
@@ -253,7 +307,7 @@ int main(int argc, char **argv)
 
     if ( pos.size() < 2 || contactCS < 0 || contactMat < 0 ) {
         cerr << "Usage:\n"
-             << "  internal: " << argv[0] << " in.in out.in --bodies c1,c2,... --contact-cs C --contact-mat M [--pair P:Q[:cs:mat] ...] [--no-set]\n"
+             << "  internal: " << argv[0] << " in.in out.in --bodies c1,c2,... --contact-cs C --contact-mat M [--pair P:Q[:cs:mat] ...] [--bar-axis-normals cs radius] [--no-set]\n"
              << "  legacy:   " << argv[0] << " in.in out.in --sideA-cs A --sideB-cs B --contact-cs C --contact-mat M [--no-set]\n"
              << "  free:     " << argv[0] << " in.in out.in --free (--plane <x|y|z> <coord> [--plane-tol t] | --node-set <id>)"
              << " --contact-cs C --contact-mat M [--no-transfer-bc] [--no-set]\n";
@@ -519,6 +573,41 @@ int main(int argc, char **argv)
         }
         if ( pairContribs.empty() ) { cerr << "No interface faces found between the requested bodies. Nothing to do.\n"; return 1; }
 
+        // bar surface nodes (interface nodes of the bar's pairs) for the local-axis
+        // estimate; they lie on the bar mantle, so their spread is symmetric about the
+        // axis, unlike the unstructured interior nodes
+        // axis, unlike the unstructured interior nodes. Several bars in the same
+        // cross-section are told apart by tet connectivity, so a neighbouring bar
+        // never enters the estimate.
+        vector<Vec3> barPts;
+        vector<int>  barPtComp;                                      // connected bar of each point
+        unordered_map<int, int> barComp;                             // node -> connected bar
+        if ( barAxisCS >= 0 ) {
+            unordered_map<int, int> parent;
+            function<int(int)> findRoot = [&](int a) {
+                while ( parent[a] != a ) { parent[a] = parent[parent[a]]; a = parent[a]; }
+                return a;
+            };
+            for ( const TetRec &tr : tets ) {
+                if ( tr.cs != barAxisCS ) continue;
+                for ( int a = 0; a < 4; ++a ) if ( !parent.count(tr.n[a]) ) parent[tr.n[a]] = tr.n[a];
+                for ( int a = 1; a < 4; ++a ) {
+                    int r0 = findRoot(tr.n[0]), r1 = findRoot(tr.n[a]);
+                    if ( r0 != r1 ) parent[r1] = r0;
+                }
+            }
+            set<int> ids;
+            for ( const auto &pk : pairContribs )
+                if ( pk.first.first == barAxisCS || pk.first.second == barAxisCS )
+                    for ( const auto &na : pk.second ) ids.insert(na.first);
+            for ( int id : ids ) {
+                if ( !parent.count(id) ) continue;
+                barComp[id] = findRoot(id);
+                barPts.push_back(nodeCoord[id]);
+                barPtComp.push_back(barComp[id]);
+            }
+            if ( barPts.empty() ) { cerr << "--bar-axis-normals: no interface nodes of cross-section " << barAxisCS << "\n"; return 1; }
+        }
         // Split every node incident to >=2 bodies: rank-0-most body keeps the
         // original id, each other incident body gets a fresh duplicate.
         unordered_map<int, map<int, int>> nodeCopy;                  // node -> (cs -> node id used by that body)
@@ -562,6 +651,41 @@ int main(int argc, char **argv)
         // (mantle + end cap) yields separate radial and axial links; otherwise all
         // faces at the node merge into one area-weighted normal.
         const double cosThr = ( splitAngleDeg >= 0 ) ? cos(splitAngleDeg * M_PI / 180.0) : -2.0;
+
+        // local bar axis at surface point p: principal direction of the bar nodes within
+        // the radius. The sphere is re-centred on the axis line (projection of p) and the
+        // estimate repeated; a sphere around the surface point itself takes in more of
+        // the near side and tilts the axis at bar ends. False if the neighbourhood is
+        // not elongated (largest eigenvalue < 4 x second).
+        auto localBarAxis = [&](const Vec3 &p, int comp, Vec3 &axis) {
+            Vec3 centre = p;
+            for ( int iter = 0; iter < 5; ++iter ) {
+                vector<Vec3> nb;
+                Vec3 c;
+                for ( size_t k = 0; k < barPts.size(); ++k ) {
+                    const Vec3 &q = barPts[k];
+                    if ( barPtComp[k] == comp && ( q - centre ).norm() <= barAxisRadius ) { nb.push_back(q); c = c + q; }
+                }
+                if ( nb.size() < 4 ) return false;
+                c = c / (double) nb.size();
+                double m[3][3] = { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } };
+                for ( const Vec3 &q : nb ) {
+                    Vec3 d = q - c;
+                    double dv[3] = { d.x, d.y, d.z };
+                    for ( int i = 0; i < 3; ++i )
+                        for ( int j = 0; j < 3; ++j ) m[i][j] += dv[i] * dv[j];
+                }
+                double lam[3];
+                Vec3 vec[3];
+                symEigen3(m, lam, vec);
+                if ( lam[0] < 4. * lam[1] ) return false;
+                axis = vec[0];
+                centre = c + axis * ( p - c ).dot(axis);
+            }
+            return true;
+        };
+        int nAxisFixed = 0, nAxisSkipped = 0;
+        double maxAxisComp = 0.;
         for ( const auto &pk : pairContribs ) {
             const pair<int,int> &key = pk.first;
             if ( !pairEmits(key) ) continue;
@@ -593,6 +717,20 @@ int main(int argc, char **argv)
                 }
                 for ( size_t j = 0; j < cnrm.size(); ++j ) {
                     Vec3 n = cnrm[j].normalized();
+                    // mantle contacts of a bar: normal perpendicular to the local bar axis
+                    // (end-cap contacts, |n.axis| > cos 45deg, keep their normal)
+                    if ( barAxisCS >= 0 && ( key.first == barAxisCS || key.second == barAxisCS ) ) {
+                        Vec3 axis;
+                        auto ic = barComp.find(node);
+                        if ( ic != barComp.end() && localBarAxis(nodeCoord[node], ic->second, axis) ) {
+                            double na = n.dot(axis);
+                            if ( fabs(na) < sqrt(0.5) ) {
+                                maxAxisComp = max(maxAxisComp, fabs(na));
+                                n = ( n - axis * na ).normalized();
+                                ++nAxisFixed;
+                            }
+                        } else ++nAxisSkipped;
+                    }
                     ostringstream ss;
                     ss << "latticecontact3d " << ++eid
                        << " nodes 2 " << n1 << " " << n2
@@ -604,6 +742,10 @@ int main(int argc, char **argv)
                 }
             }
         }
+        if ( barAxisCS >= 0 )
+            cerr << "interface: bar-axis normals (cs " << barAxisCS << "): " << nAxisFixed
+                 << " contacts made perpendicular to the local axis (max removed component "
+                 << maxAxisComp << "), " << nAxisSkipped << " skipped (no elongated neighbourhood)\n";
     }
 
     // ---- Write -----------------------------------------------------------------
