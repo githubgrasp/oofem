@@ -73,7 +73,7 @@ References
 
 .. [SciGraLarRun20] A. Sciegaj and P. Grassl and F. Larsson and K. Runesson and K. Lundgren. “Upscaling of three-dimensional reinforced concrete representative volume elements to effective beam and plate models”, International Journal of Solids and Structures, vol. 202, pp. 835-853, 2020.
 
-.. [ZhoMarGra24] C. Zhou and A. Marlot and P. Grassl: CDPM2F: A Damage-Plasticity Approach to Modelling the Failure of Engineered Cementitious Composites, Available at SSRN 4819173, 2024.
+.. [ZhoMarGra24] C. Zhou and A. Marlot and P. Grassl. CDPM2F: A damage-plasticity approach for modelling the failure of strain hardening cementitious composites. *Engineering Fracture Mechanics*, 308, 110325, 2024.
 
 .. [Mazars84] J. Mazars. Application de la mécanique de l'endommagement au comportement non linéaire et à la rupture du béton de structure. PhD thesis, Université Pierre et Marie Curie (Paris 6), 1984.
 

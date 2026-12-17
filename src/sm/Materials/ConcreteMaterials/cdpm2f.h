@@ -86,7 +86,7 @@ public:
 
 /**
  * This class implements an extension of CDPM2 for fibre reinforced materials which exhibit strain hardening.
- * The fibre equation used are described in "CDPM2F: A damage-plasticity approach to modelling the failure of engineered cementitious composites" by Chao Zhou, Antoine Merlot and Peter Grassl
+ * The fibre equation used are described in "CDPM2F: A damage-plasticity approach for modelling the failure of strain hardening cementitious composites" by Chao Zhou, Antoine Marlot and Peter Grassl
  * The fibre tensile response is based on the paper "Crack bridging in fibre reinforced cementitious composites with slip-hardening interfaces." by Lin and Li. 1997
  * @author Chao Zhou, Peter Grassl
  */
