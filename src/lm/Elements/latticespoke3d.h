@@ -41,6 +41,7 @@
 //@{
 #define _IFT_LatticeSpoke3d_Name "latticespoke3d"
 #define _IFT_LatticeSpoke3d_axis "axis"
+#define _IFT_LatticeSpoke3d_nu "nu"
 //@}
 
 namespace oofem {
@@ -68,6 +69,22 @@ namespace oofem {
  * axial slip and component 3 the circumferential slip. Without it, s and t are
  * arbitrary in the plane normal to n; the response does not depend on this
  * when the material is isotropic in shear (e.g. latticebondplast).
+ *
+ * Poisson contraction of the bar (optional): with `nu` and one or two additional
+ * bar nodes the arm a shortens with the axial strain eps of the bar,
+ *
+ *     [[u]] = u2 - ( u1 + theta1 x a - nu eps a ),
+ *     eps = ( uB - uA ) . ( xB - xA ) / |xB - xA|^2,
+ *
+ * where a is taken without its part along the bar. `nodes 4 bar surface A B`
+ * uses the two neighbours of the bar node, `nodes 3 bar surface B` is for the end
+ * of a bar (A = bar node). The term is linear in the displacements, so the radial
+ * traction also acts on the bar nodes A and B (virtual work). Only the three
+ * translations of the additional nodes are used.
+ *
+ * The contraction is valid for elastic bars only: eps is the total axial strain,
+ * so thermal, plastic and creep strains of the bar are also multiplied by `nu`
+ * (for free thermal expansion the radial displacement has the wrong sign).
  */
 class LatticeSpoke3d : public LatticeContact3d
 {
@@ -76,17 +93,22 @@ protected:
     FloatArray rigid;
     /// Optional bar direction; sets local axis 2 (axial slip).
     FloatArray axisVector;
+    /// Poisson ratio of the bar (contraction of the arm, needs three or four nodes).
+    double nu = 0.;
 
 public:
     LatticeSpoke3d(int n, Domain *);
 
-    int computeNumberOfDofs() override { return 9; }
+    int computeNumberOfDofs() override { return 9 + 3 * ( this->giveNumberOfDofManagers() - 2 ); }
 
     void giveDofManDofIDMask(int inode, IntArray &) const override;
 
     void initializeFrom(const std::shared_ptr<InputRecord> &ir, int priority) override;
 
+    void postInitialize() override;
+
     static ParamKey IPK_LatticeSpoke3d_axis;
+    static ParamKey IPK_LatticeSpoke3d_nu;
 
     void computeGeometryProperties() override;
     void computeLumpedMassMatrix(FloatMatrix &answer, TimeStep *tStep) override;

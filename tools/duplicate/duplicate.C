@@ -350,7 +350,7 @@ int main(int argc, char *argv[]) {
     if (argc < 3) {
         cerr << "Usage: " << argv[0]
              << " inputfile outputfile [--2d | --3d] [--diameter <d>] [--bond <cs> <mat>]"
-             << " [--link latticelink3d|intelpoint|latticespoke3d] [--spokes <n>]"
+             << " [--link latticelink3d|intelpoint|latticespoke3d] [--spokes <n>] [--spoke-nu <nu>]"
              << " [--spoke-phase fixed <deg> | random <seed> | golden <deg>] [--bar-cs <cs>]..."
              << " [--zone-mat <axis> <lo> <hi> <cs> <mat>]..." << endl;
         return 1;
@@ -371,6 +371,7 @@ int main(int argc, char *argv[]) {
     int forceDim = 0;          // 0 = detect from the domain record, 2 or 3 = forced
     std::string linkType = "latticelink3d";  // 3D link element (--link)
     int nSpokes = 4;                 // links per bar node (--spokes, latticespoke3d only)
+    double spokeNu = 0.;             // Poisson ratio of the bar (--spoke-nu, latticespoke3d only)
     std::string spokePhase = "fixed";  // fixed | random | golden (--spoke-phase)
     double spokePhase0 = 0.;         // start angle [deg] (fixed, golden)
     unsigned spokeSeed = 1;          // random generator seed (random)
@@ -415,6 +416,12 @@ int main(int argc, char *argv[]) {
                 cerr << "Error: --spokes needs at least 3 links" << endl;
                 return 1;
             }
+        } else if (opt == "--spoke-nu") {
+            if (a + 1 >= argc) {
+                cerr << "Error: --spoke-nu needs a value" << endl;
+                return 1;
+            }
+            spokeNu = std::stod(argv[++a]);
         } else if (opt == "--spoke-phase") {
             if (a + 2 >= argc) {
                 cerr << "Error: --spoke-phase needs fixed <deg>, random <seed> or golden <deg>" << endl;
@@ -837,12 +844,31 @@ if (linkType == "latticespoke3d") {
     for (const auto& link : linkInfos) {
         char area[32];
         snprintf(area, sizeof(area), "%.6e", M_PI * link.diameter * link.length / nSpokes);
+        // --spoke-nu: the neighbouring bar nodes give the axial strain of the bar
+        // (both neighbours, or the only one at the end of a bar).
+        std::vector<int> strainNodes;
+        if (spokeNu != 0.) {
+            for (const auto& [eid, dir] : nodeToElementDirs[link.originalNodeId]) {
+                std::istringstream iss(elements.at(eid).line);
+                std::string dummy;
+                int id, nodeA, nodeB;
+                iss >> dummy >> id >> dummy >> dummy >> nodeA >> nodeB;
+                strainNodes.push_back(nodeA == link.originalNodeId ? nodeB : nodeA);
+            }
+            if (strainNodes.empty() || strainNodes.size() > 2) {
+                cerr << "Error: --spoke-nu: bar node " << link.originalNodeId << " has "
+                     << strainNodes.size() << " neighbours (1 or 2 needed)" << endl;
+                return 1;
+            }
+        }
         std::ostringstream ss;
         ss << "latticespoke3d " << link.id
-           << " nodes 2 " << link.originalNodeId << " " << link.newNodeId
-           << " crossSect " << link.crossSect << " mat " << link.mat
+           << " nodes " << 2 + strainNodes.size() << " " << link.originalNodeId << " " << link.newNodeId;
+        for (int n : strainNodes) ss << " " << n;
+        ss << " crossSect " << link.crossSect << " mat " << link.mat
            << " area " << area
            << " axis 3 " << link.dirVector.x << " " << link.dirVector.y << " " << link.dirVector.z;
+        if (!strainNodes.empty()) ss << " nu " << spokeNu;
         linkLines.push_back(ss.str());
     }
 

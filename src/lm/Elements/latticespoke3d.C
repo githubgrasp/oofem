@@ -48,6 +48,7 @@ namespace oofem {
 REGISTER_Element(LatticeSpoke3d);
 
 ParamKey LatticeSpoke3d::IPK_LatticeSpoke3d_axis("axis");
+ParamKey LatticeSpoke3d::IPK_LatticeSpoke3d_nu("nu");
 
 LatticeSpoke3d :: LatticeSpoke3d(int n, Domain *aDomain) : LatticeContact3d(n, aDomain)
 {}
@@ -59,6 +60,25 @@ LatticeSpoke3d :: initializeFrom(const std::shared_ptr<InputRecord> &ir, int pri
     LatticeContact3d :: initializeFrom(ir, priority);
     ParameterManager &ppm = this->giveDomain()->elementPPM;
     PM_UPDATE_PARAMETER(axisVector, ppm, ir, this->number, IPK_LatticeSpoke3d_axis, priority);
+    PM_UPDATE_PARAMETER(nu, ppm, ir, this->number, IPK_LatticeSpoke3d_nu, priority);
+    // Two nodes, or three/four with the additional bar nodes for the axial strain.
+    if ( this->dofManArray.giveSize() > 2 ) {
+        this->numberOfDofMans = this->dofManArray.giveSize();
+    }
+}
+
+
+void
+LatticeSpoke3d :: postInitialize()
+{
+    LatticeContact3d :: postInitialize();
+    const int nn = this->dofManArray.giveSize();
+    if ( nn < 2 || nn > 4 ) {
+        OOFEM_ERROR("LatticeSpoke3d %d: needs two, three or four nodes.", this->number);
+    }
+    if ( this->nu != 0. && nn == 2 ) {
+        OOFEM_ERROR("LatticeSpoke3d %d: nu needs one or two additional bar nodes.", this->number);
+    }
 }
 
 
@@ -121,7 +141,8 @@ LatticeSpoke3d :: computeBmatrixAt(GaussPoint *aGaussPoint, FloatMatrix &answer,
 
     const double a1 = this->rigid.at(1), a2 = this->rigid.at(2), a3 = this->rigid.at(3);
 
-    answer.resize(3, 9);
+    const int ndofs = this->computeNumberOfDofs();
+    answer.resize(3, ndofs);
     answer.zero();
 
     // -(theta x a) = a x theta
@@ -139,6 +160,31 @@ LatticeSpoke3d :: computeBmatrixAt(GaussPoint *aGaussPoint, FloatMatrix &answer,
     answer.at(3, 4) = -a2;
     answer.at(3, 5) =  a1;
     answer.at(3, 9) =  1.;
+
+    if ( this->nu != 0. ) {
+        // Contraction of the bar: jump += nu eps a, eps = ( uB - uA ) . d / |d|^2, d = xB - xA.
+        const bool end = ( this->giveNumberOfDofManagers() == 3 );
+        FloatArray dGlobal(3), d;
+        for ( int i = 1; i <= 3; i++ ) {
+            dGlobal.at(i) = this->giveNode(end ? 3 : 4)->giveCoordinate(i) - this->giveNode(end ? 1 : 3)->giveCoordinate(i);
+        }
+        const double l2 = dGlobal.dotProduct(dGlobal);
+        if ( l2 < 1.e-24 ) {
+            OOFEM_ERROR("LatticeSpoke3d %d: the bar nodes for the axial strain coincide.", this->number);
+        }
+        d.beProductOf(this->localCoordinateSystem, dGlobal);
+        FloatArray arm = this->rigid; // without its part along the bar
+        arm.add(-arm.dotProduct(d) / l2, d);
+
+        const int colA = end ? 0 : 9, colB = end ? 9 : 12;
+        for ( int i = 1; i <= 3; i++ ) {
+            for ( int j = 1; j <= 3; j++ ) {
+                const double c = this->nu * arm.at(i) * d.at(j) / l2;
+                answer.at(i, colA + j) -= c;
+                answer.at(i, colB + j) += c;
+            }
+        }
+    }
 }
 
 
@@ -148,13 +194,14 @@ LatticeSpoke3d :: computeGtoLRotationMatrix(FloatMatrix &answer)
     FloatMatrix lcs;
     this->giveLocalCoordinateSystem(lcs);
 
-    answer.resize(9, 9);
+    const int ndofs = this->computeNumberOfDofs();
+    answer.resize(ndofs, ndofs);
     answer.zero();
-    for ( int i = 1; i <= 3; i++ ) {
-        for ( int j = 1; j <= 3; j++ ) {
-            answer.at(i, j) = lcs.at(i, j);
-            answer.at(i + 3, j + 3) = lcs.at(i, j);
-            answer.at(i + 6, j + 6) = lcs.at(i, j);
+    for ( int k = 0; k < ndofs; k += 3 ) {
+        for ( int i = 1; i <= 3; i++ ) {
+            for ( int j = 1; j <= 3; j++ ) {
+                answer.at(k + i, k + j) = lcs.at(i, j);
+            }
         }
     }
 
@@ -168,7 +215,7 @@ LatticeSpoke3d :: computeStiffnessMatrix(FloatMatrix &answer, MatResponseMode rM
     FloatMatrix d, b, db;
 
     if ( !this->isActivated(tStep) ) {
-        answer.resize(9, 9);
+        answer.resize(this->computeNumberOfDofs(), this->computeNumberOfDofs());
         answer.zero();
         return;
     }
@@ -190,7 +237,7 @@ LatticeSpoke3d :: computeLumpedMassMatrix(FloatMatrix &answer, TimeStep *tStep)
     GaussPoint *gp = integrationRulesArray [ 0 ]->getIntegrationPoint(0);
     double density = static_cast< LatticeCrossSection * >( this->giveCrossSection() )->give('d', gp);
     double halfMass = density * computeVolumeAround(gp) / 2.;
-    answer.resize(9, 9);
+    answer.resize(this->computeNumberOfDofs(), this->computeNumberOfDofs());
     answer.zero();
     for ( int i : { 1, 2, 3, 7, 8, 9 } ) {
         answer.at(i, i) = halfMass;

@@ -15,7 +15,7 @@ Typical pipeline:
 ## Usage
 
     duplicate inputfile outputfile [--2d | --3d] [--diameter <d>] [--bond <cs> <mat>]
-              [--link latticelink3d|intelpoint|latticespoke3d] [--spokes <n>]
+              [--link latticelink3d|intelpoint|latticespoke3d] [--spokes <n>] [--spoke-nu <nu>]
               [--spoke-phase fixed <deg> | random <seed> | golden <deg>]
               [--zone-mat <axis> <lo> <hi> <cs> <mat>]...
 
@@ -26,6 +26,7 @@ Typical pipeline:
 | `--bond <cs> <mat>` | cross section and material of the links | 4 4 |
 | `--link <type>` | 3D link element: `latticelink3d` (six DOFs per node, e.g. `latticecs` + `latticeslip`) or `intelpoint` (translations only, `interfacecs` + `linkslip`). `bondlink3dtruss`, removed from OOFEM, is accepted as an alias for `intelpoint` with a warning. Ignored in 2D (always `intelpoint`). | latticelink3d |
 | `--spokes <n>` | `latticespoke3d` only: links per bar node (at least 3) | 4 |
+| `--spoke-nu <nu>` | `latticespoke3d` only: Poisson ratio of the bar. Adds the neighbouring bar nodes to each link, so that the bar contracts with its axial strain. | 0 (off, two-node links) |
 | `--spoke-phase <mode> <v>` | `latticespoke3d` only: angle of the first link at each bar node. `fixed <deg>`: same angle everywhere; `random <seed>`: uniform in [0, 360/n) deg per bar node; `golden <deg>`: start angle advanced by the golden angle (137.5 deg) from bar node to bar node (ascending node id). 0 deg is the projection of global x on the cross-section plane (global y for bars nearly parallel to x). | `fixed 0` |
 | `--bar-cs <cs>` | repeatable, 3D: only `truss3d`/`lattice3d` elements with these cross sections are bars; the other ones (e.g. truss hoops of a confining tube) are copied unchanged and get no links | all are bars |
 | `--zone-mat <axis> <lo> <hi> <cs> <mat>` | repeatable: bond length in the band `[lo,hi]` of the `<axis>` (x/y/z) coordinate gets `<cs> <mat>` instead; first match wins. The tributary length of a bar node (one half of each adjacent bar element) is assigned half by half, by the midpoint of each half, so a band edge at a bar node is placed exactly there: that node gets one link per material (same duplicate), each with its part of the length. Use it for a debonded portion (e.g. the loaded-end sleeve of a lap splice): the link stays, so the bar remains laterally constrained, but it points at a zero-bond material. | none |
@@ -81,7 +82,10 @@ a lattice material with the three-component contact path, e.g.
 circumferential slip), on a `latticecs`. Dilatancy of the bond law then loads
 the concrete radially. Bar nodes split by `--zone-mat` get one set of links per
 material, sharing the same surface nodes. The chosen n and phase are printed to
-stderr.
+stderr. With `--spoke-nu` the links get one (bar end) or two additional bar nodes
+and `nu`: the radius shrinks by nu times the axial strain between these nodes.
+This is valid for elastic bars only: the strain is the total one, so thermal,
+plastic and creep strains of the bar are not treated correctly.
 
 ## 2D mode
 
