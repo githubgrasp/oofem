@@ -669,20 +669,19 @@ LatticeBondPlasticity::computeAMatrix(const FloatArrayF < 3 > & stress,
 bool
 LatticeBondPlasticity::checkForVertexCase(FloatArrayF < 3 > & stress, GaussPoint *gp) const
 {
-    double shearNorm = norm(stress [ { 1, 2 } ]);
-
-    double ratio = 0.;
-
-    if ( shearNorm / this->eNormalMean > 1.e-30 ) {
-        ratio = this->alphaOne * stress.at(1) / shearNorm;
-    } else {
-        ratio = 5. * this->flowAngle;//set to arbitrary value which is greater than flowAngle
-    }
-    if ( stress.at(1) > 0 && this->flowAngle < ratio ) {
-        return true;
-    } else {
+    // The vertex return only applies in tension.
+    if ( stress.at(1) <= 0. ) {
         return false;
     }
+
+    double shearNorm = norm(stress [ { 1, 2 } ]);
+
+    // Opening without shear always returns to the vertex. This has to hold for flowAngle = 0 too.
+    if ( shearNorm / this->eNormalMean <= 1.e-30 ) {
+        return true;
+    }
+
+    return this->flowAngle < this->alphaOne * stress.at(1) / shearNorm;
 }
 
 
