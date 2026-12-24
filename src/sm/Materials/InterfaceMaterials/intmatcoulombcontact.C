@@ -94,9 +94,30 @@ IntMatCoulombContact :: giveStiffnessMatrix_Eng_ntt(MatResponseMode rMode, Gauss
     double normalJump = jump[0]; //in status, normal is always the first component
 
     auto answer = eye<3>();
-    if ( rMode == SecantStiffness || rMode == TangentStiffness ) {
+    // With slipStiffCoeff the contact state enters the elastic mode as well. Together with
+    // updateelasticstiffnessflag, the contacts are updated while the bulk material stays elastic.
+    if ( rMode == SecantStiffness || rMode == TangentStiffness || this->slipStiffCoeff >= 0. ) {
         if ( normalJump + normalClearance <= 0 ) {
             answer *= this->kn; //in compression and after the clearance gap closed
+            if ( this->slipStiffCoeff >= 0. ) {
+                // Same trial shear and limit as in giveEngTraction_ntt.
+                const auto &shift = status->giveShearStressShift();
+                FloatArrayF<2> trial{ this->kn * jump[1] - shift[0], this->kn * jump[2] - shift[1] };
+                const double limit = this->frictCoeff * fabs(status->giveTempTraction()[0]);
+                const double trialNorm = norm(trial);
+                // A contact that slid in the last converged state sits exactly at the limit: treat it as sliding.
+                if ( trialNorm > 0. && trialNorm >= ( 1. - 1.e-8 ) * limit ) {
+                    // Sliding: limit/trialNorm across the slip direction, slipStiffCoeff along it.
+                    const double across = std::max(limit / trialNorm, this->slipStiffCoeff);
+                    const FloatArrayF<2> n{ trial[0] / trialNorm, trial[1] / trialNorm };
+                    for ( int i = 0; i < 2; i++ ) {
+                        for ( int j = 0; j < 2; j++ ) {
+                            const double nn = n[i] * n[j];
+                            answer(i + 1, j + 1) = this->kn * ( across * ( ( i == j ? 1. : 0. ) - nn ) + this->slipStiffCoeff * nn );
+                        }
+                    }
+                }
+            }
         } else {
             answer *= this->kn * this->stiffCoeff;
         }
@@ -115,10 +136,12 @@ IntMatCoulombContact :: initializeFrom(const std::shared_ptr<InputRecord> &ir)
     frictCoeff = 0.;
     stiffCoeff = 0.;
     normalClearance = 0.;
+    slipStiffCoeff = -1.;
     IR_GIVE_FIELD(ir, kn, _IFT_IntMatCoulombContact_kn);
     IR_GIVE_OPTIONAL_FIELD(ir, frictCoeff, _IFT_IntMatCoulombContact_frictCoeff);
     IR_GIVE_OPTIONAL_FIELD(ir, stiffCoeff, _IFT_IntMatCoulombContact_stiffCoeff);
     IR_GIVE_OPTIONAL_FIELD(ir, normalClearance, _IFT_IntMatCoulombContact_normalClearance);
+    IR_GIVE_OPTIONAL_FIELD(ir, slipStiffCoeff, _IFT_IntMatCoulombContact_slipStiffCoeff);
 }
 
 
@@ -130,6 +153,7 @@ IntMatCoulombContact :: giveInputRecord(DynamicInputRecord &input)
     input.setField(this->frictCoeff, _IFT_IntMatCoulombContact_frictCoeff);
     input.setField(this->stiffCoeff, _IFT_IntMatCoulombContact_stiffCoeff);
     input.setField(this->normalClearance, _IFT_IntMatCoulombContact_normalClearance);
+    input.setField(this->slipStiffCoeff, _IFT_IntMatCoulombContact_slipStiffCoeff);
 }
 
 

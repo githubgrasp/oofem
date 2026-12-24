@@ -46,6 +46,7 @@
 #define _IFT_IntMatCoulombContact_frictCoeff "frictcoeff"
 #define _IFT_IntMatCoulombContact_stiffCoeff "stiffcoeff"
 #define _IFT_IntMatCoulombContact_normalClearance "normalclearance"
+#define _IFT_IntMatCoulombContact_slipStiffCoeff "slipstiffcoeff"
 //@}
 
 namespace oofem {
@@ -97,6 +98,13 @@ protected:
     double frictCoeff = 0.;
     /// Normal distance which needs to be closed when interface element should act in compression (distance is 0 by default).
     double normalClearance = 0.;
+    /**
+     * Reduction factor of the shear stiffness in the slip direction while the contact slides.
+     * Used in the stiffness only (all modes, including elastic), never in the traction. Negative (default): the
+     * full shear stiffness is kept. The dependence of the shear limit on the normal traction is
+     * neglected, so that the stiffness stays symmetric.
+     */
+    double slipStiffCoeff = -1.;
 
 public:
     IntMatCoulombContact( int n, Domain *d );
