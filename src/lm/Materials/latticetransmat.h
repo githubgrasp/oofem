@@ -57,6 +57,7 @@
 #define _IFT_LatticeTransportMaterial_ctor "ctor"
 #define _IFT_LatticeTransportMaterial_clim "clim"
 #define _IFT_LatticeTransportMaterial_c "c"
+#define _IFT_LatticeTransportMaterial_kelvin "kelvin"
 //@}
 
 namespace oofem {
@@ -142,6 +143,8 @@ protected:
     /// Suction air entry value
     double suctionAirEntry = 0.;
 
+    /// Kelvin pressure rho*R*T/M in the stress units of the analysis (135.3 MPa for water at 20 C); 0 = humidity not available
+    double kelvinPressure = 0.;
 
 public:
     LatticeTransportMaterial(int n, Domain *d) : TransportMaterial(n, d) { }
@@ -170,6 +173,17 @@ public:
      * @param gp Integration point.
      */
     double computeCapacity(double suction, GaussPoint *gp) const;
+
+    /// Returns true if the Kelvin pressure is given, so that humidity can be evaluated.
+    bool hasHumidity() const { return this->kelvinPressure > 0.; }
+
+    /**
+     * Computes the relative humidity from Kelvin's equation. It is 1 for zero suction and for positive fluid pressure.
+     * @param suction Capillary stress
+     */
+    double computeHumidity(double suction) const;
+
+    int giveIPValue(FloatArray &answer, GaussPoint *gp, InternalStateType type, TimeStep *tStep) override;
 
     /**
      * Computes the mass.

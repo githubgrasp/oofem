@@ -1,0 +1,3 @@
+latticeshrinkagecoupling_tmsm.out
+Drying and rewetting of lattice elements: suction -> humidity (Kelvin) -> MPS shrinkage through coupling numbers
+StaggeredProblem nsteps 40 deltat 5. prob1 "latticeshrinkagecoupling_in.tm" prob2 "latticeshrinkagecoupling_in.sm" coupling 3 0 1 0

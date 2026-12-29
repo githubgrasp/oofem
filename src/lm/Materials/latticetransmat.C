@@ -93,6 +93,12 @@ LatticeTransportMaterial :: initializeFrom(const std::shared_ptr<InputRecord> &i
         OOFEM_ERROR("unknown conType mode");
     }
 
+    this->kelvinPressure = 0.;
+    IR_GIVE_OPTIONAL_FIELD(ir, this->kelvinPressure, _IFT_LatticeTransportMaterial_kelvin);
+    if ( this->kelvinPressure < 0. ) {
+        throw ValueInputException(ir, _IFT_LatticeTransportMaterial_kelvin, "must not be negative");
+    }
+
     crackTortuosity = 1.;
     IR_GIVE_OPTIONAL_FIELD(ir, this->crackTortuosity, _IFT_LatticeTransportMaterial_ctor);
 
@@ -220,6 +226,10 @@ LatticeTransportMaterial :: computeConductivity(double suction,
     double crackContribution = 0.;
 
     for ( int i = 1; i <= crackLengths.giveSize(); i++ ) {
+        // crack length can be zero, uncracked edges do not contribute
+        if ( crackWidths.at(i) == 0. ) {
+            continue;
+        }
         if ( crackWidths.at(i) < this->crackLimit || this->crackLimit < 0. ) {
             crackContribution += pow(crackWidths.at(i), 3.) / crackLengths.at(i);
         } else {
@@ -258,6 +268,32 @@ LatticeTransportMaterial :: computeCapacity(double suction, GaussPoint *gp) cons
 }
 
 
+double
+LatticeTransportMaterial :: computeHumidity(double suction) const
+{
+    if ( !this->hasHumidity() ) {
+        OOFEM_ERROR("parameter kelvin is needed to compute the relative humidity");
+    }
+    return suction > 0. ? exp(-suction / this->kelvinPressure) : 1.;
+}
+
+
+int
+LatticeTransportMaterial :: giveIPValue(FloatArray &answer, GaussPoint *gp, InternalStateType type, TimeStep *tStep)
+{
+    auto status = static_cast< LatticeTransportMaterialStatus * >( this->giveStatus(gp) );
+    if ( type == IST_Humidity && this->hasHumidity() ) {
+        answer = Vec1( this->computeHumidity( status->giveField() ) );
+        return 1;
+    } else if ( type == IST_MoistureContent ) {
+        // volumetric water content
+        answer = Vec1( status->giveMass() / this->give('d', gp) );
+        return 1;
+    }
+    return TransportMaterial :: giveIPValue(answer, gp, type, tStep);
+}
+
+
 std::unique_ptr< MaterialStatus >
 LatticeTransportMaterial :: CreateStatus(GaussPoint *gp) const
 {
@@ -272,6 +308,10 @@ LatticeTransportMaterialStatus :: printOutputAt(FILE *File, TimeStep *tStep) con
 
     fprintf(File, "  state %.4e", field);
     fprintf(File, "  mass %.8e", mass);
+    auto mat = dynamic_cast< LatticeTransportMaterial * >( gp->giveMaterial() );
+    if ( mat && mat->hasHumidity() ) {
+        fprintf( File, "  humidity %.6e", mat->computeHumidity(field) );
+    }
     fprintf(File, "\n");
 }
 

@@ -115,6 +115,7 @@ LatticeDamageViscoelastic :: giveLatticeStress3d(const FloatArrayF< 6 > &totalSt
     GaussPoint *rChGP = status->giveSlaveGaussPointVisco();
     // just a dummy yet essential call to create a status of viscomaterial. Otherwise initTempStatus() would fail.
     rheoMat->giveStatus(rChGP);
+    this->passCoupledHumidity(rheoMat, rChGP, gp);
 
     // the value from the status seems to be unused except for printout
     status->setE0(this->give(e0_ID, gp) * this->e0Mean);
@@ -197,6 +198,7 @@ LatticeDamageViscoelastic :: give3dLatticeStiffnessMatrix(MatResponseMode rmode,
     // get viscoelastic material
     RheoChainMaterial *rheoMat = static_cast< RheoChainMaterial * >( domain->giveMaterial(this->viscoMat) );
 
+    this->passCoupledHumidity(rheoMat, slaveGp, gp);
     double Eincr = rheoMat->giveEModulus(slaveGp, tStep);
 
     auto answer = LatticeLinearElastic :: give3dLatticeStiffnessMatrix(ElasticStiffness, gp, tStep);
@@ -220,6 +222,7 @@ LatticeDamageViscoelastic :: give2dLatticeStiffnessMatrix(MatResponseMode rmode,
     // get viscoelastic material
     RheoChainMaterial *rheoMat = static_cast< RheoChainMaterial * >( domain->giveMaterial(this->viscoMat) );
 
+    this->passCoupledHumidity(rheoMat, slaveGp, gp);
     double Eincr = rheoMat->giveEModulus(slaveGp, tStep);
 
     auto answer = LatticeLinearElastic :: give2dLatticeStiffnessMatrix(ElasticStiffness, gp, tStep);

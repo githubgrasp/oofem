@@ -108,6 +108,7 @@ LatticeViscoelastic::giveLatticeStress3d(const FloatArrayF< 6 > &totalStrain,
     FloatArray partialStrain;
 
     GaussPoint *rChGP = status->giveSlaveGaussPointVisco();
+    this->passCoupledHumidity(rheoMat, rChGP, gp);
     double Eincr = rheoMat->giveEModulus(rChGP, tStep);
     this->eNormalMean = Eincr;
 
@@ -148,6 +149,7 @@ LatticeViscoelastic::give3dLatticeStiffnessMatrix(MatResponseMode rmode, GaussPo
 
     auto answer = LatticeLinearElastic::give3dLatticeStiffnessMatrix(ElasticStiffness, gp, tStep);
 
+    this->passCoupledHumidity(rheoMat, slaveGp, gp);
     double Eincr = rheoMat->giveEModulus(slaveGp, tStep);
 
     answer *= ( Eincr / this->eNormalMean );
@@ -168,6 +170,7 @@ LatticeViscoelastic::give2dLatticeStiffnessMatrix(MatResponseMode rmode, GaussPo
 
     auto answer = LatticeLinearElastic::give2dLatticeStiffnessMatrix(ElasticStiffness, gp, tStep);
 
+    this->passCoupledHumidity(rheoMat, slaveGp, gp);
     double Eincr = rheoMat->giveEModulus(slaveGp, tStep);
     answer *= ( Eincr / this->eNormalMean );
 

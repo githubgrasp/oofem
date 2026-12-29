@@ -108,6 +108,10 @@ protected:
     double hum = -1.;
     double hum_increment = -1.;
     double h_min = 1.;
+    /// Humidity passed in by the caller, used instead of the external humidity field; kept by initTempStatus
+    bool coupledHumidityFlag = false;
+    double coupledHum = 0.;
+    double coupledHumIncrement = 0.;
     double T = -1.;
     double T_increment = -1.;
     double T_max = 0.;
@@ -152,6 +156,11 @@ public:
     /// Stores relative humidity increment
     void setHumIncrement(double src) { hum_increment = src; }
 
+    /// Stores relative humidity and its increment passed in by the caller
+    void setCoupledHumidity(double h, double dh) { coupledHumidityFlag = true; coupledHum = h; coupledHumIncrement = dh; }
+    bool hasCoupledHumidity() const { return coupledHumidityFlag; }
+    double giveCoupledHum() const { return coupledHum; }
+    double giveCoupledHumIncrement() const { return coupledHumIncrement; }
 
     /// Returns relative humidity (nanopores)
     double giveHumNano() { return humNano; }
@@ -323,6 +332,8 @@ public:
     double computeCreepFunction(double t, double t_prime, GaussPoint *gp, TimeStep *tStep) const override;
 
     double giveEquivalentTime(GaussPoint *gp, TimeStep *tStep) const override;
+
+    void setCoupledHumidity(GaussPoint *gp, double humidity, double increment) const override;
 
     std::unique_ptr<MaterialStatus> CreateStatus(GaussPoint *gp) const override;
 

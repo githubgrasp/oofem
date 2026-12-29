@@ -120,6 +120,15 @@ The relative conductivity :math:`\kappa_{r}` is a function of the effective degr
 
 If :math:`\theta_{m} = \theta_{s}`, we have :math:` \frac{\theta_{m}-\theta_{r}}{\theta_{s}-\theta_{r}}=1` : the equation reduces to the expression of the relative conductivity of the original van Genuchten model.
 
+If the parameter :param:`kelvin` is given, the relative humidity is computed from the capillary pressure with Kelvin's equation
+
+.. math::
+   :label: latticetransmat10
+
+   h = \exp\left(-\frac{P_{c}}{p_{\rm K}}\right), \hspace{1cm} p_{\rm K} = \frac{\rho R T}{M_{\rm w}}
+
+where :math:`p_{\rm K}` is the value of :param:`kelvin` (:math:`135.3` MPa for water at 20 °C, in the stress units of the analysis). For :math:`P_{c} \le 0`, :math:`h = 1`. In staggered analyses, the viscoelastic lattice materials pass the humidity of the transport elements given by the coupling numbers to the MPS material, which uses it for drying shrinkage, swelling and drying creep.
+
 The model parameters are summarized
 
 .. table:: Model Parameters
@@ -143,7 +152,7 @@ The model parameters are summarized
    | Record Format      | :descitem:`latticetransmat` :elemparam:`num{in}` :elemparam:`d{rn}` :elemparam:`k{rn}`       |
    |                    | :elemparam:`vis{rn}` :elemparam:`contype{in}` :elemparam:`thetas{rn}`                        |
    |                    | :elemparam:`thetar{rn}` :elemparam:`paev{rn}` :elemparam:`m{rn}` :elemparam:`a{rn}`          |
-   |                    | :elemparam:`thetam{rn}` :optelemparam:`ctor{rn}`                                             |
+   |                    | :elemparam:`thetam{rn}` :optelemparam:`ctor{rn}` :optelemparam:`kelvin{rn}`                  |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Parameters         | - :param:`num` material model number                                                         |
    |                    | - :param:`d` fluid mass density                                                              |
@@ -158,6 +167,7 @@ The model parameters are summarized
    |                    | - :param:`thetam` additional model parameter for the modified version of van Genuchten’s     |
    |                    |   retention model                                                                            |
    |                    | - :param:`ctor` coefficient of tortuosity (:math:`ctor=\frac{1}{\tau}\le1`)                  |
+   |                    | - :param:`kelvin` Kelvin pressure, needed to compute the relative humidity                   |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Supported modes    | 2dMassLatticeTransport                                                                       |
    +--------------------+----------------------------------------------------------------------------------------------+

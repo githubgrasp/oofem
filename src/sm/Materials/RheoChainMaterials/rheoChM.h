@@ -296,6 +296,15 @@ public:
                                            ValueModeType mode) const
     { answer.clear(); }
 
+    /**
+     * Passes the relative humidity at an integration point to the material, for callers
+     * which know it directly. Materials independent of humidity ignore it.
+     * @param gp Integration point.
+     * @param humidity Relative humidity at the end of the time step.
+     * @param increment Increment of relative humidity in the time step.
+     */
+    virtual void setCoupledHumidity(GaussPoint *gp, double humidity, double increment) const { }
+
     // Note: must take LoadResponseMode into account
     /**
      * Computes, for the given integration point,

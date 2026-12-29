@@ -1434,6 +1434,13 @@ MPSMaterial::inverse_sorption_isotherm const
 }
 #endif
 
+void
+MPSMaterial::setCoupledHumidity(GaussPoint *gp, double humidity, double increment) const
+{
+    static_cast< MPSMaterialStatus * >( this->giveStatus(gp) )->setCoupledHumidity(humidity, increment);
+}
+
+
 double
 MPSMaterial::giveHumidity(GaussPoint *gp, TimeStep *tStep, int option) const
 {
@@ -1441,8 +1448,11 @@ MPSMaterial::giveHumidity(GaussPoint *gp, TimeStep *tStep, int option) const
 
     MPSMaterialStatus *status = static_cast< MPSMaterialStatus * >( this->giveStatus(gp) );
 
+    if ( status->hasCoupledHumidity() ) {
+        H_tot = status->giveCoupledHum();
+        H_inc = status->giveCoupledHumIncrement();
     // compute humidity and its increment if the step is first or humidity has not been yet computed
-    if ( ( status->giveHum() == -1. ) && ( status->giveHumIncrement() == -1. ) ) {
+    } else if ( ( status->giveHum() == -1. ) && ( status->giveHumIncrement() == -1. ) ) {
         FieldManager *fm = domain->giveEngngModel()->giveContext()->giveFieldManager();
 
         FieldPtr tf;

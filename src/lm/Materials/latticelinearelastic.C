@@ -52,9 +52,11 @@
 #include "dofmanager.h"
 #include "dof.h"
 #include "dofiditem.h"
+#include "sm/Materials/RheoChainMaterials/rheoChM.h"
 
 #ifdef __TM_MODULE
  #include "lm/Elements/latticetransportelement.h"
+ #include "lm/Materials/latticetransmat.h"
 #endif
 
 namespace oofem {
@@ -164,6 +166,67 @@ LatticeLinearElastic :: giveStatus(GaussPoint *gp) const
         this->_generateStatusVariables(gp);
     return status;
     }
+
+
+std::vector< Element * >
+LatticeLinearElastic :: giveCoupledTransportElements(GaussPoint *gp) const
+{
+    std::vector< Element * >answer;
+#ifdef __TM_MODULE
+    auto *sp = dynamic_cast< StaggeredProblem * >( this->domain->giveEngngModel()->giveMasterEngngModel() );
+    auto *se = dynamic_cast< LatticeStructuralElement * >( gp->giveElement() );
+    if ( !sp || !se || se->giveCouplingFlag() != 1 ) {
+        return answer;
+    }
+
+    IntArray coupledModels;
+    sp->giveCoupledModels(coupledModels);
+    if ( coupledModels.giveSize() < 2 || coupledModels.at(2) == 0 ) {
+        return answer;
+    }
+
+    Domain *transportDomain = sp->giveSlaveProblem( coupledModels.at(2) )->giveDomain(1);
+    IntArray couplingNumbers;
+    se->giveCouplingNumbers(couplingNumbers);
+    for ( int number : couplingNumbers ) {
+        if ( number != 0 ) {
+            answer.push_back( transportDomain->giveElement(number) );
+        }
+    }
+#endif
+    return answer;
+}
+
+
+void
+LatticeLinearElastic :: passCoupledHumidity(const RheoChainMaterial *rheoMat, GaussPoint *slaveGp, GaussPoint *gp) const
+{
+#ifdef __TM_MODULE
+    double humidity = 0., increment = 0.;
+    int count = 0;
+
+    for ( Element *te : this->giveCoupledTransportElements(gp) ) {
+        auto *mat = dynamic_cast< LatticeTransportMaterial * >( static_cast< LatticeTransportElement * >( te )->giveMaterial() );
+        if ( !mat || !mat->hasHumidity() ) {
+            continue;
+        }
+        TimeStep *tStep = te->giveDomain()->giveEngngModel()->giveCurrentStep();
+        for ( int i = 1; i <= te->giveNumberOfDofManagers(); i++ ) {
+            Dof *dof = te->giveDofManager(i)->giveDofWithID(P_f);
+            double suction = dof->giveUnknown(VM_Total, tStep);
+            double oldSuction = suction - dof->giveUnknown(VM_Incremental, tStep);
+            double h = mat->computeHumidity(suction);
+            humidity += h;
+            increment += h - mat->computeHumidity(oldSuction);
+            count++;
+        }
+    }
+
+    if ( count > 0 ) {
+        rheoMat->setCoupledHumidity(slaveGp, humidity / count, increment / count);
+    }
+#endif
+}
 
 
 double

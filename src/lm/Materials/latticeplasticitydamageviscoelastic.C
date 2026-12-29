@@ -153,6 +153,7 @@ LatticePlasticityDamageViscoelastic::giveLatticeStress3d(const FloatArrayF< 6 > 
 
     // the status of the viscoelastic material has to exist before initTempStatus() is called
     rheoMat->giveStatus(rChGP);
+    this->passCoupledHumidity(rheoMat, rChGP, gp);
 
     status->initTempStatus();
 
@@ -343,6 +344,7 @@ LatticePlasticityDamageViscoelastic::give3dLatticeStiffnessMatrix(MatResponseMod
     // get viscoelastic material
     RheoChainMaterial *rheoMat = static_cast< RheoChainMaterial * >( domain->giveMaterial(this->viscoMat) );
 
+    this->passCoupledHumidity(rheoMat, slaveGp, gp);
     double Eincr = rheoMat->giveEModulus(slaveGp, tStep);
 
     auto answer = LatticeLinearElastic::give3dLatticeStiffnessMatrix(ElasticStiffness, gp, tStep);

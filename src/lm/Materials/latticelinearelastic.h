@@ -35,6 +35,8 @@
 #ifndef latticelinearelastic_h
 #define latticelinearelastic_h
 
+#include <vector>
+
 #include "latticestructuralmaterial.h"
 #include "cltypes.h"
 #include "randommaterialext.h"
@@ -61,6 +63,9 @@
 //@}
 
 namespace oofem {
+class Element;
+class RheoChainMaterial;
+
 /**
  * This class implements a local random linear elastic model for lattice elements.
  */
@@ -140,6 +145,12 @@ public:
     double  give(int aProperty, GaussPoint *gp) const override;
 
 protected:
+    /// Transport elements given by the coupling numbers of the element; empty if there is no coupling.
+    std::vector< Element * >giveCoupledTransportElements(GaussPoint *gp) const;
+
+    /// Passes the average humidity of all coupled transport elements to the viscoelastic material.
+    void passCoupledHumidity(const RheoChainMaterial *rheoMat, GaussPoint *slaveGp, GaussPoint *gp) const;
+
     /// Pore (fluid) pressure acting on this Gauss point's lattice element.
     /// In a coupled StaggeredProblem run it is read *live* from the dual
     /// transport element (`couplingNumbers` + the transport slave problem);
