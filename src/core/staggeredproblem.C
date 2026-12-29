@@ -33,6 +33,7 @@
  */
 
 #include "staggeredproblem.h"
+#include "convergenceexception.h"
 #include "oofemcfg.h"
 #include "engngm.h"
 #include "timestep.h"
@@ -490,8 +491,13 @@ StaggeredProblem :: solveYourselfAt(TimeStep *tStep)
 #ifdef VERBOSE
     OOFEM_LOG_RELEVANT("Solving [step number %5d, time %e]\n", tStep->giveNumber(), tStep->giveTargetTime());
 #endif
-    for ( auto &emodel: emodelList ) {
-        emodel->solveYourselfAt(tStep);
+    for ( std :: size_t i = 0; i < emodelList.size(); i++ ) {
+        try {
+            emodelList [ i ]->solveYourselfAt(tStep);
+        } catch ( ConvergenceException &ce ) {
+            // continue with the analysis, as in EngngModel :: solveYourself
+            OOFEM_WARNING("Problem %d, step %d: %s", ( int ) i + 1, tStep->giveNumber(), ce.what());
+        }
     }
 
     tStep->incrementStateCounter();
