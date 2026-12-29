@@ -107,154 +107,178 @@ LatticePlasticityDamageViscoelastic::restoreIPContext(DataStream &stream, Contex
 }
 
 
+bool
+LatticePlasticityDamageViscoelastic::evaluatePlasticityDamage(FloatArrayF< 6 > &stress, FloatArrayF< 6 > &strain, const FloatArrayF< 6 > &creepStress, const FloatArrayF< 6 > &stiffness, double ratio, GaussPoint *gp, TimeStep *tStep) const
+{
+    auto status = static_cast< LatticePlasticityDamageViscoelasticStatus * >( this->giveStatus(gp) );
+
+    stress = this->performPlasticityReturn(gp, strain, tStep);
+    if ( status->giveTempDeletionFlag() == 1 ) {
+        return false;
+    }
+
+    // rotations do not enter the yield and damage functions, so that they follow directly from the damage
+    this->performDamageEvaluation(gp, strain, tStep);
+    double omega = status->giveTempDamage();
+    for ( int i = 4; i <= 6; i++ ) {
+        if ( stiffness.at(i) > 0. ) {
+            strain.at(i) = creepStress.at(i) / ( stiffness.at(i) * ( ratio + ( 1. - ratio ) * ( 1. - omega ) ) );
+        }
+        stress.at(i) = stiffness.at(i) * strain.at(i);
+    }
+    // damage strain and crack width depend on the rotations
+    this->performDamageEvaluation(gp, strain, tStep);
+
+    stress *= ( 1. - omega );
+    return true;
+}
+
+
 FloatArrayF< 6 >
 LatticePlasticityDamageViscoelastic::giveLatticeStress3d(const FloatArrayF< 6 > &totalStrain,
                                                          GaussPoint *gp,
                                                          TimeStep *tStep)
 {
-    double tol = 1.e-12; // error in order of approx. Pascals
+    // The stress is the same in the viscoelastic and in the plasticity-damage part:
+    //   s = s0 - r * D * ei   and   s = s(e), with ei = e - s / D
+    // where s0 is the viscoelastic stress without inelastic strain, r the ratio of the incremental
+    // viscoelastic modulus and the elastic modulus, and e the elastic plus inelastic strain.
+    // The viscoelastic part is linear within a step, which gives for e
+    //   g(e) = ( 1 - r ) * s(e) + r * D * e - s0 = 0
+    // solved with Newton's method for the normal and shear components.
 
     auto status = static_cast< LatticePlasticityDamageViscoelasticStatus * >( this->giveStatus(gp) );
-
     RheoChainMaterial *rheoMat = static_cast< RheoChainMaterial * >( domain->giveMaterial(this->viscoMat) );
-
     GaussPoint *rChGP = status->giveSlaveGaussPointVisco();
 
-    // just a dummy yet essential call to create a status of viscomaterial. Otherwise initTempStatus() would fail.
+    // the status of the viscoelastic material has to exist before initTempStatus() is called
     rheoMat->giveStatus(rChGP);
 
     status->initTempStatus();
 
-    FloatArrayF< 6 >viscoStress;
-    FloatArrayF< 6 >plastDamStress;
-
-    if(status->giveTempDeletionFlag()==1){
-      //Deal with deleted element
-      status->letTempLatticeStressBe(viscoStress);
-      return viscoStress;
+    if ( status->giveTempDeletionFlag() == 1 ) {
+        FloatArrayF< 6 >zeroStress;
+        status->letTempLatticeStressBe(zeroStress);
+        return zeroStress;
     }
 
-    FloatArrayF< 6 >reducedStrainForViscoMat;
-    FloatArrayF< 6 >reducedStrain;
-    FloatArrayF< 6 >quasiReducedStrain;
+    auto viscoStrain = totalStrain;
+    FloatArray indepStrain = this->computeStressIndependentStrainVector(gp, tStep, VM_Total);
+    if ( indepStrain.giveSize() > 0 ) {
+        viscoStrain -= FloatArrayF< 6 >(indepStrain);
+    }
 
-    FloatArray tempStressVE;
+    FloatArray help;
+    rheoMat->giveRealStressVector(help, rChGP, viscoStrain, tStep);
+    const FloatArrayF< 6 >creepStress(help);
 
-    int itercount = 1;
+    const auto stiffnessMatrix = LatticeLinearElastic::give3dLatticeStiffnessMatrix(ElasticStiffness, gp, tStep);
+    const auto stiffness = diag(stiffnessMatrix);
+    const double ratio = rheoMat->giveEModulus(rChGP, tStep) / this->eNormalMean;
 
-    FloatArray indepStrain;
-    indepStrain = this->computeStressIndependentStrainVector(gp, tStep, VM_Total);
+    const double strength = max( this->giveTensileStrength(gp, tStep), 1.e-3 * this->giveCompressiveStrength(gp, tStep) );
+    const double tolerance = 1.e-9 * strength;
+    const double perturbation = 1.e-3 * strength / this->eNormalMean;
+    const int maxIterations = 50, maxCuts = 12;
 
-    auto elasticStiffnessMatrix = LatticeLinearElastic::give3dLatticeStiffnessMatrix(ElasticStiffness, gp, tStep);
+    FloatArrayF< 6 >stress;
+    bool returnFailed = false;
+    auto computeResidual = [ & ](FloatArrayF< 3 > &g, FloatArrayF< 6 > &strain) {
+        bool success = this->evaluatePlasticityDamage(stress, strain, creepStress, stiffness, ratio, gp, tStep);
+        for ( int i = 1; i <= 3; i++ ) {
+            g.at(i) = ( 1. - ratio ) * stress.at(i) + ratio * stiffness.at(i) * strain.at(i) - creepStress.at(i);
+        }
+        if ( !success ) {
+            // a trial strain must not delete the element
+            status->setTempDeletionFlag(0);
+            returnFailed = true;
+        }
+        return success && std::isfinite( norm(g) );
+    };
 
-    double tolerance = 1.;
+    // elastic solution as starting point
+    FloatArrayF< 6 >strain;
+    for ( int i = 1; i <= 6; i++ ) {
+        strain.at(i) = stiffness.at(i) > 0. ? creepStress.at(i) / stiffness.at(i) : viscoStrain.at(i);
+    }
 
-    FloatArrayF< 6 >inelasticTrialStrain;
+    FloatArrayF< 3 >g;
+    bool success = computeResidual(g, strain);
+    if ( !success ) {
+        // restart from the strain of the last step
+        const auto oldStrain = status->giveReducedLatticeStrain();
+        for ( int i = 1; i <= 3; i++ ) {
+            strain.at(i) = oldStrain.at(i);
+        }
+        success = computeResidual(g, strain);
+    }
 
-    double sigmaResid;
-    double sigmaResidPlus = this->eNormalMean;
-    double sigmaResidMinus = -sigmaResidPlus;
-
-
-    FloatArrayF< 6 >inelastPlus;
-    FloatArrayF< 6 >inelastMinus;
-
-    bool plusFlag = false;
-    bool minusFlag = false;
-
-    int iterBisection = 10;
-
-    do {
-        if ( itercount > 100 ) {
-            OOFEM_WARNING("Algorithm not converging");
-
-            printf("Algorithm not converging, giving up\n");
-            printf("Unable to reach equilibrium between viscoelastic and CDPM materials, Element %d\n", gp->giveElement()->giveNumber() );
-            printf("tolerance = %e > %e!, stress error = %e, itercount = %d\n", tolerance, tol, sigmaResid, itercount);
-
-            if ( plusFlag ) {
-                printf("inelastPlus  = ");
-                for ( auto &val : inelastPlus ) {
-                    printf(" %.10e", val);
-                }
-                printf(" sigmaResidPlus  = %e \n", sigmaResidPlus);
+    double error = norm(g);
+    for ( int nite = 0; success && error > tolerance && nite < maxIterations; nite++ ) {
+        FloatMatrixF< 3, 3 >jacobian;
+        for ( int j = 1; j <= 3; j++ ) {
+            auto pertStrain = strain;
+            FloatArrayF< 3 >gPert;
+            const double delta = g.at(j) > 0. ? -perturbation : perturbation;
+            pertStrain.at(j) += delta;
+            const bool valid = computeResidual(gPert, pertStrain);
+            for ( int i = 1; i <= 3; i++ ) {
+                jacobian.at(i, j) = valid ? ( gPert.at(i) - g.at(i) ) / delta : ( i == j ? stiffness.at(i) : 0. );
             }
+        }
 
-            if ( minusFlag ) {
-                printf("inelastMinus = ");
-                for ( auto &val : inelastMinus ) {
-                    printf(" %.10e", val);
+        // Newton step, followed by a step with the elastic stiffness if the residual cannot be reduced
+        bool improved = false;
+        auto newton = solve_check(jacobian, g);
+        for ( int attempt = newton.first ? 0 : 1; attempt < 2 && !improved; attempt++ ) {
+            auto step = newton.second;
+            if ( attempt == 1 ) {
+                for ( int i = 1; i <= 3; i++ ) {
+                    step.at(i) = g.at(i) / stiffness.at(i);
                 }
-                printf(" sigmaResidMinus = %e \n", sigmaResidMinus);
             }
-
+            for ( int cut = 0; cut < maxCuts && !improved; cut++, step *= 0.5 ) {
+                auto newStrain = strain;
+                for ( int i = 1; i <= 3; i++ ) {
+                    newStrain.at(i) -= step.at(i);
+                }
+                FloatArrayF< 3 >gNew;
+                if ( computeResidual(gNew, newStrain) && norm(gNew) < error ) {
+                    strain = newStrain;
+                    g = gNew;
+                    error = norm(gNew);
+                    improved = true;
+                }
+            }
+        }
+        if ( !improved ) {
             break;
         }
+    }
 
-        reducedStrainForViscoMat = totalStrain;
+    // state at the solution
+    this->evaluatePlasticityDamage(stress, strain, creepStress, stiffness, ratio, gp, tStep);
+    if ( returnFailed && !( error <= 1.e-3 * strength ) ) {
+        // no solution because the plasticity return does not converge
+        status->setTempDeletionFlag(1);
+    }
+    if ( status->giveTempDeletionFlag() == 1 ) {
+        FloatArrayF< 6 >zeroStress;
+        status->letTempLatticeStressBe(zeroStress);
+        return zeroStress;
+    }
 
-        if ( indepStrain.giveSize() > 0 ) {
-            reducedStrainForViscoMat -= FloatArrayF< 6 >(indepStrain);
-        }
+    if ( !( error <= 1.e-3 * strength ) ) {
+        OOFEM_WARNING("Stress error %e between viscoelastic and plasticity-damage part in element %d", error, gp->giveElement()->giveNumber() );
+    }
 
-        if ( itercount < iterBisection || ( !plusFlag || !minusFlag ) ) {
-            inelasticTrialStrain = status->giveTempPlasticLatticeStrain() + FloatArrayF< 6 >( status->giveTempDamageLatticeStrain() );
-        }
-
-        reducedStrainForViscoMat -= inelasticTrialStrain;
-
-        rheoMat->giveRealStressVector(tempStressVE, rChGP, reducedStrainForViscoMat, tStep);
-
-            viscoStress = FloatArrayF< 6 >(tempStressVE);
-
-        for ( int i = 1; i <= 6; i++ ) {
-            quasiReducedStrain.at(i) =  viscoStress.at(i) / elasticStiffnessMatrix.at(i, i) + inelasticTrialStrain.at(i);
-        }
-
-        plastDamStress = this->performPlasticityReturn(gp, quasiReducedStrain, tStep);
-
-            if(status->giveTempDeletionFlag()==1){
-                //Deal with deleted element
-                status->letTempLatticeStressBe(plastDamStress);
-                return plastDamStress;
-            }
-
-            this->performDamageEvaluation(gp, quasiReducedStrain, tStep);
-        double tempDamage = status->giveTempDamage();
-        plastDamStress *= ( 1. - tempDamage );
-
-        inelasticTrialStrain = status->giveTempPlasticLatticeStrain();
-        inelasticTrialStrain += FloatArrayF< 6 >(status->giveTempDamageLatticeStrain() );
-
-        tolerance = norm(plastDamStress - viscoStress) / this->eNormalMean;
-
-        // try bisection method - prepare bounds, might be needed
-        sigmaResid = viscoStress [ 0 ] - plastDamStress [ 0 ];
-
-        if ( sigmaResid > 0. ) {
-            if ( sigmaResid < sigmaResidPlus ) {
-                plusFlag = true;
-                sigmaResidPlus = sigmaResid;
-                inelastPlus = inelasticTrialStrain;
-            }
-        } else {
-            if ( sigmaResid > sigmaResidMinus ) {
-                minusFlag = true;
-                sigmaResidMinus = sigmaResid;
-                inelastMinus = inelasticTrialStrain;
-            }
-        }
-
-        if ( itercount >= iterBisection && plusFlag && minusFlag ) {
-            inelasticTrialStrain = ( sigmaResidPlus * inelastMinus - sigmaResidMinus * inelastPlus ) / ( sigmaResidPlus - sigmaResidMinus );
-        }
-
-        itercount++;
-    } while ( tolerance >= tol );
+    viscoStrain -= status->giveTempPlasticLatticeStrain() + FloatArrayF< 6 >( status->giveTempDamageLatticeStrain() );
+    rheoMat->giveRealStressVector(help, rChGP, viscoStrain, tStep);
+    FloatArrayF< 6 >viscoStress(help);
 
     status->letTempLatticeStrainBe(totalStrain);
     status->letTempLatticeStressBe(viscoStress);
-    status->letTempReducedLatticeStrainBe(quasiReducedStrain);
+    status->letTempReducedLatticeStrainBe(strain);
 
     return viscoStress;
 }

@@ -387,6 +387,7 @@ LatticePlasticityDamage::performPlasticityReturn(GaussPoint * gp,
 
     //Get kappa from the status
     double tempKappa = status->giveKappaP();
+    status->setTempKappaP(tempKappa);
 
     //Subset of reduced strain.
     //Rotational components are not used for plasticity return
@@ -509,8 +510,8 @@ LatticePlasticityDamage::performRegularReturn(FloatArrayF < 3 > & stress,
 
     double thetaTrial = atan2( stress.at(3), stress.at(2) );
 
-    // Do the same for kappa
-    double kappa = status->giveKappaP();
+    // Do the same for kappa, which includes converged subincrements
+    double kappa = status->giveTempKappaP();
     double tempKappa = kappa;
 
     //initialise unknowns

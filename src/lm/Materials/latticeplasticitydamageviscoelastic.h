@@ -135,6 +135,16 @@ public:
 
 protected:
 
+    /**
+     * Evaluates the plasticity-damage part for the given elastic plus inelastic strain.
+     * The rotational components of the strain are computed from the damage.
+     * @param creepStress Viscoelastic stress for zero inelastic strain.
+     * @param stiffness Diagonal of the elastic stiffness matrix.
+     * @param ratio Ratio of incremental viscoelastic and elastic modulus.
+     * @return False if the plasticity return failed.
+     */
+    bool evaluatePlasticityDamage(FloatArrayF< 6 > &stress, FloatArrayF< 6 > &strain, const FloatArrayF< 6 > &creepStress, const FloatArrayF< 6 > &stiffness, double ratio, GaussPoint *gp, TimeStep *tStep) const;
+
     int giveIPValue(FloatArray &answer,
                     GaussPoint *gp,
                     InternalStateType type,
