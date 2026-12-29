@@ -224,7 +224,8 @@ Lattice2d_mt :: postInitialize()
     PM_ELEMENT_ERROR_IFNOTSET(ppm, this->number, IPK_Lattice2d_mt_width) ;
     PM_ELEMENT_ERROR_IFNOTSET(ppm, this->number, IPK_Lattice2d_mt_gpcoords) ;
     crackLengths.resize(1);
-    crackLengths.at(1) = width;
+    // the crack extends over the thickness
+    crackLengths.at(1) = thickness;
     numberOfGaussPoints = 1;
 }
 

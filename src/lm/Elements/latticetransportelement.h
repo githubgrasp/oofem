@@ -102,7 +102,7 @@ public:
     virtual void giveCouplingNumbers(IntArray &numbers) { }
 
     /**
-     * Returns the crack lengths
+     * Returns the crack lengths, i.e. the lengths of the cracks in the plane of the cross-section
      * @return crackLengths.
      */
     virtual void giveCrackLengths(FloatArray &lengths) { }

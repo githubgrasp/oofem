@@ -329,8 +329,9 @@ Lattice3d_mt :: computeSpecialCrossSectionProperties()
 
     //Approximate crack lengths assuming
     //an equilateral triangle of the same area as real triangle has.
+    //The crack length is the distance from the centre to the edge.
     for ( int m = 0; m < numberOfPolygonVertices; m++ ) {
-        this->crackLengths.at(m + 1) = pow(3, 0.25) * sqrt(this->area);
+        this->crackLengths.at(m + 1) = pow(3., -0.75) * sqrt(this->area);
     }
 
     return;

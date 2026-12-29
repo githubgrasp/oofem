@@ -222,19 +222,21 @@ LatticeTransportMaterial :: computeConductivity(double suction,
     if ( !domain->giveEngngModel()->giveMasterEngngModel() ) {
         static_cast< LatticeTransportElement * >( gp->giveElement() )->giveCrackWidths(crackWidths);
     }
-    //Use crack width and apply cubic law
+    //Use crack width and apply cubic law. The flow in a crack is proportional to its width cubed times its length.
+    //It is divided by the cross-sectional area, because the element multiplies the conductivity by this area.
+    const double area = static_cast< LatticeTransportElement * >( gp->giveElement() )->giveArea();
     double crackContribution = 0.;
 
     for ( int i = 1; i <= crackLengths.giveSize(); i++ ) {
-        // crack length can be zero, uncracked edges do not contribute
+        // uncracked edges do not contribute
         if ( crackWidths.at(i) == 0. ) {
             continue;
         }
         if ( crackWidths.at(i) < this->crackLimit || this->crackLimit < 0. ) {
-            crackContribution += pow(crackWidths.at(i), 3.) / crackLengths.at(i);
+            crackContribution += pow(crackWidths.at(i), 3.) * crackLengths.at(i) / area;
         } else {
             printf("Limit is activated\n");
-            crackContribution += pow(crackLimit, 3.) / crackLengths.at(i);
+            crackContribution += pow(crackLimit, 3.) * crackLengths.at(i) / area;
         }
     }
 

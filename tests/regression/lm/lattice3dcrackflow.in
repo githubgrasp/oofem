@@ -1,0 +1,29 @@
+lattice3dcrackflow.out
+Flow through cracks in 3D. Three different crack widths, compared with hand calculation of k_c = ctor / (12 A) * sum(w^3 l_c)
+#Two chains, each with an uncracked and a cracked element of the same geometry in series.
+#Chain 1 (nodes 1-3): cross-section with three different crack lengths
+#Chain 2 (nodes 4-6): elements shorter than mlength, for which crack lengths are approximated. Exact for this equilateral triangle.
+TransientTransport nsteps 1 deltat 1. rtolf 1.e-6 forcescale 1 0 forcescaledofs 1 11 alpha 1. contextOutputStep 100 nmodules 1
+errorcheck
+domain 3dMassLatticeTransport
+OutputManager tstep_all dofman_all element_all
+ndofman 6 nelem 4 ncrosssect 1 nmat 1 nbc 2 nic 0 nltf 1
+node 1 coords 3 3.0000000000000001e-03 2.5000000000000001e-03 0.0000000000000000e+00 bc 1 1
+node 2 coords 3 3.0000000000000001e-03 2.5000000000000001e-03 5.0000000000000001e-03
+node 3 coords 3 3.0000000000000001e-03 2.5000000000000001e-03 1.0000000000000000e-02 bc 1 2
+node 4 coords 3 2.3000000000000000e-02 1.7320508075688772e-03 0.0000000000000000e+00 bc 1 1
+node 5 coords 3 2.3000000000000000e-02 1.7320508075688772e-03 1.0000000000000000e-04
+node 6 coords 3 2.3000000000000000e-02 1.7320508075688772e-03 2.0000000000000001e-04 bc 1 2
+latticemt3D 1 nodes 2 1 2 crossSect 1 mat 1 polycoords 9 0.0000000000000000e+00 0.0000000000000000e+00 2.5000000000000001e-03 8.0000000000000002e-03 0.0000000000000000e+00 2.5000000000000001e-03 2.0000000000000000e-03 6.0000000000000001e-03 2.5000000000000001e-03
+latticemt3D 2 nodes 2 2 3 crossSect 1 mat 1 polycoords 9 0.0000000000000000e+00 0.0000000000000000e+00 7.4999999999999997e-03 8.0000000000000002e-03 0.0000000000000000e+00 7.4999999999999997e-03 2.0000000000000000e-03 6.0000000000000001e-03 7.4999999999999997e-03 crackwidths 3 1.e-5 2.e-5 3.e-5
+latticemt3D 3 nodes 2 4 5 crossSect 1 mat 1 polycoords 9 2.0000000000000000e-02 0.0000000000000000e+00 5.0000000000000002e-05 2.6000000000000002e-02 0.0000000000000000e+00 5.0000000000000002e-05 2.3000000000000000e-02 5.1961524227066317e-03 5.0000000000000002e-05 mlength 2.e-4
+latticemt3D 4 nodes 2 5 6 crossSect 1 mat 1 polycoords 9 2.0000000000000000e-02 0.0000000000000000e+00 1.5000000000000001e-04 2.6000000000000002e-02 0.0000000000000000e+00 1.5000000000000001e-04 2.3000000000000000e-02 5.1961524227066317e-03 1.5000000000000001e-04 crackwidths 3 1.e-5 2.e-5 3.e-5 mlength 2.e-4
+simpletransportcs 1 mat 1
+latticetransmat 1 d 1000. vis 0.001 k 1.e-14 thetas 1. ctor 0.5
+BoundaryCondition 1 loadTimeFunction 1 prescribedvalue 0.
+BoundaryCondition 2 loadTimeFunction 1 prescribedvalue -1.
+ConstantFunction 1 f(t) 1.
+#%BEGIN_CHECK% tolerance 1.e-6
+#NODE tStep 1 number 2 dof 11 unknown d value -9.33307807e-01
+#NODE tStep 1 number 5 dof 11 unknown d value -9.46428571e-01
+#%END_CHECK%
