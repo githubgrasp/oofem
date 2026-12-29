@@ -11,6 +11,7 @@
 #include "intarray.h"
 
 #include <unordered_map>
+#include <vector>
 #include <unordered_set>
 
 #ifndef __MAKEDEPEND
@@ -1141,6 +1142,12 @@ public:
     /// latticemt3D elements on the Voronoi dual of the Delaunay mesh,
     /// with the same directive-driven material/inclusion handling.
     void give3DTMOutput(const std::string &fileName);
+
+    /// Number of the element written for each Delaunay line in the 3D SM output, 0 if there is none.
+    /// Lines outside a periodic specimen give the number of their partner.
+    std::vector< int >give3DStructuralElementIds();
+    /// Number of the element written for each Voronoi line in the 3D TM output, 0 if there is none.
+    std::vector< int >give3DTransportElementIds();
 
     /// Walk fibreList: discretise each fibre, build reinforcement nodes,
     /// lattice beams (fibre segments), and lattice links (fibre↔matrix coupling).

@@ -3817,6 +3817,72 @@ void Grid::giveVtkOutput(const std::string &fileName)
     std::fclose(f3);
 }
 
+std::vector< int >
+Grid::give3DStructuralElementIds()
+{
+    // Must follow the emission order and conditions of the Delaunay lines in give3DSMOutput.
+    const bool periodic = periodicityFlag.at(1) == 1 || periodicityFlag.at(2) == 1 || periodicityFlag.at(3) == 1;
+    const int nLines = this->giveNumberOfDelaunayLines();
+    std::vector< int >ids(nLines + 1, 0);
+    oofem::IntArray ends;
+    oofem::FloatArray A(3), B(3);
+    int counter = 0;
+    for ( int i = 1; i <= nLines; i++ ) {
+        Line *line = this->giveDelaunayLine(i);
+        const int flag = line->giveOutsideFlag();
+        const bool emitInside = ( flag == 0 || flag == 3 ) && ( periodic || line->delaunayAreaCheck() == 1 );
+        if ( !emitInside && !( periodic && flag == 2 ) ) {
+            continue;
+        }
+        line->giveLocalVertices(ends);
+        this->giveDelaunayVertex(ends.at(1))->giveCoordinates(A);
+        this->giveDelaunayVertex(ends.at(2))->giveCoordinates(B);
+        if ( !notchDeletes(A, B) ) {
+            ids [ i ] = ++counter;
+        }
+    }
+    // lines outside the specimen are represented by their periodic partner, if there is one
+    std::vector< int >answer = ids;
+    for ( int i = 1; i <= nLines; i++ ) {
+        if ( this->giveDelaunayLine(i)->giveOutsideFlag() == 1 ) {
+            const int partner = periodic ? this->giveDelaunayLine(i)->givePeriodicElement() : 0;
+            answer [ i ] = ( partner >= 1 && partner <= nLines ) ? ids [ partner ] : 0;
+        }
+    }
+    return answer;
+}
+
+
+std::vector< int >
+Grid::give3DTransportElementIds()
+{
+    // Must follow the emission order and conditions of the Voronoi lines in give3DTMOutput.
+    const bool periodic = periodicityFlag.at(1) == 1 || periodicityFlag.at(2) == 1 || periodicityFlag.at(3) == 1;
+    const int nLines = this->giveNumberOfVoronoiLines();
+    std::vector< int >ids(nLines + 1, 0);
+    oofem::IntArray ends;
+    int counter = 0;
+    for ( int i = 1; i <= nLines; i++ ) {
+        const int flag = this->giveVoronoiLine(i)->giveOutsideFlag();
+        if ( flag != 0 && !( periodic && flag == 2 ) ) {
+            continue;
+        }
+        this->giveVoronoiLine(i)->giveLocalVertices(ends);
+        if ( !( wasVoronoiOriginallyInsideDeletingNotch(ends.at(1)) && wasVoronoiOriginallyInsideDeletingNotch(ends.at(2)) ) ) {
+            ids [ i ] = ++counter;
+        }
+    }
+    std::vector< int >answer = ids;
+    for ( int i = 1; i <= nLines; i++ ) {
+        if ( this->giveVoronoiLine(i)->giveOutsideFlag() == 1 ) {
+            const int partner = periodic ? this->giveVoronoiLine(i)->givePeriodicElement() : 0;
+            answer [ i ] = ( partner >= 1 && partner <= nLines ) ? ids [ partner ] : 0;
+        }
+    }
+    return answer;
+}
+
+
 void
 Grid::give3DSMOutput(const std::string &fileName)
 {
@@ -4177,6 +4243,7 @@ Grid::give3DSMOutput(const std::string &fileName)
             }
 
             int elemCounter = 0;
+            const std::vector< int >transportIds = emitCouplingFlag ? this->give3DTransportElementIds() : std::vector< int >();
 
             // Helper: starting from the default material 1, apply the
             // #@material_around overrides (element touches a named
@@ -4245,10 +4312,7 @@ Grid::give3DSMOutput(const std::string &fileName)
                         out << " couplingflag 1 couplingnumber " << crossSectionElements.giveSize();
                         for ( int m = 0; m < crossSectionElements.giveSize(); m++ ) {
                             int vid = crossSectionElements.at(m + 1);
-                            int mapped = ( this->giveVoronoiLine(vid)->giveOutsideFlag() == 1 )
-                                ? this->giveVoronoiLine(vid)->givePeriodicElement()
-                                : vid;
-                            out << " " << mapped;
+                            out << " " << transportIds.at(vid);
                         }
                     }
                     if ( boundaryBodyloadIt != bodyloadByMaterial.end() ) {
@@ -4303,10 +4367,7 @@ Grid::give3DSMOutput(const std::string &fileName)
                     out << " couplingflag 1 couplingnumber " << crossSectionElements.giveSize();
                     for ( int m = 0; m < crossSectionElements.giveSize(); m++ ) {
                         int vid = crossSectionElements.at(m + 1);
-                        int mapped = ( this->giveVoronoiLine(vid)->giveOutsideFlag() == 1 )
-                            ? this->giveVoronoiLine(vid)->givePeriodicElement()
-                            : vid;
-                        out << " " << mapped;
+                        out << " " << transportIds.at(vid);
                     }
                 }
                 if ( insideBodyloadIt != bodyloadByMaterial.end() ) {
@@ -4571,6 +4632,7 @@ Grid::give3DTMOutput(const std::string &fileName)
             // vertices (dual mesh). Material is resolved via notch +
             // inclusion directives using the endpoint coords.
             int elemCounter = 0;
+            const std::vector< int >structuralIds = emitCouplingFlag ? this->give3DStructuralElementIds() : std::vector< int >();
             oofem::FloatArray A(3), B(3);
             for ( int i = 0; i < this->giveNumberOfVoronoiLines(); i++ ) {
                 int flag = this->giveVoronoiLine(i + 1)->giveOutsideFlag();
@@ -4617,10 +4679,7 @@ Grid::give3DTMOutput(const std::string &fileName)
                         out << " couplingflag 1 couplingnumber " << crossSectionElements.giveSize();
                         for ( int m = 0; m < crossSectionElements.giveSize(); m++ ) {
                             int did = crossSectionElements.at(m + 1);
-                            int mapped = ( this->giveDelaunayLine(did)->giveOutsideFlag() == 1 )
-                                ? this->giveDelaunayLine(did)->givePeriodicElement()
-                                : did;
-                            out << " " << mapped;
+                            out << " " << structuralIds.at(did);
                         }
                     }
                     if ( bodyloadIt != bodyloadByMaterial.end() ) {
@@ -4647,10 +4706,7 @@ Grid::give3DTMOutput(const std::string &fileName)
                     out << " couplingflag 1 couplingnumber " << crossSectionElements.giveSize();
                     for ( int m = 0; m < crossSectionElements.giveSize(); m++ ) {
                         int did = crossSectionElements.at(m + 1);
-                        int mapped = ( this->giveDelaunayLine(did)->giveOutsideFlag() == 1 )
-                            ? this->giveDelaunayLine(did)->givePeriodicElement()
-                            : did;
-                        out << " " << mapped;
+                        out << " " << structuralIds.at(did);
                     }
                 }
                 if ( bodyloadIt != bodyloadByMaterial.end() ) {
