@@ -129,6 +129,9 @@ LatticeViscoelastic::giveLatticeStress3d(const FloatArrayF< 6 > &totalStrain,
     rheoMat->giveRealStressVector(viscoStress, rChGP, reducedStrainForViscoMat, tStep);
     tempStress = FloatArrayF< 6 >(viscoStress);
 
+    // fluid pressure acts on the solid only if the material is saturated
+    tempStress.at(1) += this->biotCoefficient * this->giveSaturatedCouplingPressure(gp);
+
     status->letTempLatticeStrainBe(totalStrain);
     status->letTempLatticeStressBe(tempStress);
 

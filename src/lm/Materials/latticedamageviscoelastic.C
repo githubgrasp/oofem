@@ -175,6 +175,9 @@ LatticeDamageViscoelastic :: giveLatticeStress3d(const FloatArrayF< 6 > &totalSt
         itercount++;
     } while ( tolerance >= tol );
 
+    // fluid pressure acts on the solid only if the material is saturated
+    tempStress.at(1) += this->computeCoupledFluidStress(gp);
+
     status->letTempLatticeStrainBe(totalStrain);
     status->letTempLatticeStressBe(tempStress);
     status->letTempReducedLatticeStrainBe(quasiReducedStrain);

@@ -198,6 +198,34 @@ LatticeLinearElastic :: giveCoupledTransportElements(GaussPoint *gp) const
 }
 
 
+double
+LatticeLinearElastic :: giveSaturatedCouplingPressure(GaussPoint *gp) const
+{
+    double sum = 0.;
+    int count = 0;
+
+    for ( Element *te : this->giveCoupledTransportElements(gp) ) {
+        TimeStep *tStep = te->giveDomain()->giveEngngModel()->giveCurrentStep();
+        for ( int i = 1; i <= te->giveNumberOfDofManagers(); i++ ) {
+            sum += min( te->giveDofManager(i)->giveDofWithID(P_f)->giveUnknown(VM_Total, tStep), 0. );
+            count++;
+        }
+    }
+
+    if ( count == 0 && !this->domain->giveEngngModel()->giveMasterEngngModel() ) {
+        // standalone run: static pressures of the element
+        FloatArray pressures;
+        static_cast< LatticeStructuralElement * >( gp->giveElement() )->givePressures(pressures);
+        for ( double p : pressures ) {
+            sum += min(p, 0.);
+            count++;
+        }
+    }
+
+    return count > 0 ? sum / count : 0.;
+}
+
+
 void
 LatticeLinearElastic :: passCoupledHumidity(const RheoChainMaterial *rheoMat, GaussPoint *slaveGp, GaussPoint *gp) const
 {
@@ -229,54 +257,6 @@ LatticeLinearElastic :: passCoupledHumidity(const RheoChainMaterial *rheoMat, Ga
 }
 
 
-double
-LatticeLinearElastic :: giveCouplingPressure(GaussPoint *gp, TimeStep *tStep)
-{
-    double waterPressure = 0.;
-
-#ifdef __TM_MODULE
-    // Coupled (staggered) run: read the pore pressure from the dual transport
-    // element in the transport slave problem (couplingNumbers.at(1)). Average
-    // its current-step nodal pressures (the converged transport solution of
-    // this step), the same pressure state the boundary LatticeNeumannCoupling
-    // uses, so both coupling paths stay consistent.
-    EngngModel *master = this->domain->giveEngngModel()->giveMasterEngngModel();
-    if ( master ) {
-        auto *sp = dynamic_cast< StaggeredProblem * >( master );
-        if ( sp ) {
-            IntArray coupledModels;
-            sp->giveCoupledModels(coupledModels);
-            auto *se = static_cast< LatticeStructuralElement * >( gp->giveElement() );
-            if ( se->giveCouplingFlag() == 1 && coupledModels.giveSize() >= 2 &&
-                 coupledModels.at(2) != 0 ) {
-                IntArray couplingNumbers;
-                se->giveCouplingNumbers(couplingNumbers);
-                if ( couplingNumbers.giveSize() >= 1 && couplingNumbers.at(1) != 0 ) {
-                    Element *te = sp->giveSlaveProblem( coupledModels.at(2) )->giveDomain(1)->giveElement( couplingNumbers.at(1) );
-                    int nnodes = te->giveNumberOfDofManagers();
-                    for ( int i = 1; i <= nnodes; i++ ) {
-                        waterPressure += te->giveDofManager(i)->giveDofWithID(P_f)->giveUnknown(VM_Total, tStep);
-                    }
-                    if ( nnodes > 0 ) {
-                        waterPressure /= nnodes;
-                    }
-                }
-            }
-            return waterPressure;
-        }
-    }
-#endif
-
-    // Standalone run: static pore-pressure field carried on the element.
-    FloatArray pressures;
-    static_cast< LatticeStructuralElement * >( gp->giveElement() )->givePressures(pressures);
-    for ( int i = 1; i <= pressures.giveSize(); i++ ) {
-        waterPressure += pressures.at(i) / pressures.giveSize();
-    }
-    return waterPressure;
-}
-
-
 FloatArrayF< 6 >
 LatticeLinearElastic :: giveLatticeStress3d(const FloatArrayF< 6 > &strain,
                                             GaussPoint *gp,
@@ -297,12 +277,9 @@ LatticeLinearElastic :: giveLatticeStress3d(const FloatArrayF< 6 > &strain,
     //stress are sectional forces
     auto stress = dot(stiffnessMatrix, reducedStrain);
 
-    // Poromechanical coupling, concrete-mechanics convention: fluid pressure is
-    // a stress (compression negative, suction positive), so the total normal
-    // stress = effective + biot * (fluid pressure as stress). The pore pressure
-    // is read live from the coupled transport problem in a staggered run, or
-    // from the element's static field when run standalone.
-    stress.at(1) += this->biotCoefficient * this->giveCouplingPressure(gp, tStep);
+    // Poromechanical coupling: total normal stress = effective + biot * fluid pressure
+    // (compression negative). Only saturated material is loaded by the fluid; suction has no effect.
+    stress.at(1) += this->biotCoefficient * this->giveSaturatedCouplingPressure(gp);
 
     //Set all temp values
     status->letTempLatticeStrainBe(strain);

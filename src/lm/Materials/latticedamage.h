@@ -212,6 +212,9 @@ public:
 
     double computeBiot(double omega, double kappa, double le) const override;
 
+    /// Stress due to the fluid pressure of the coupled transport problem, using the temporary damage state for `btype 1`.
+    double computeCoupledFluidStress(GaussPoint *gp) const;
+
     virtual double computeDamageParam(double kappa, GaussPoint *gp) const;
     ///Compute increment of dissipation for post-processing reasons
     double computeDeltaDissipation2d(double omega, const FloatArrayF< 3 > &reducedStrain, GaussPoint *gp, TimeStep *atTime) const;

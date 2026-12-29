@@ -148,16 +148,13 @@ protected:
     /// Transport elements given by the coupling numbers of the element; empty if there is no coupling.
     std::vector< Element * >giveCoupledTransportElements(GaussPoint *gp) const;
 
+    /// Fluid pressure of saturated material (compression negative), averaged over all coupled
+    /// transport elements, or over the static pressures of the element in a standalone run.
+    /// Suction gives zero, since it acts through humidity-driven shrinkage.
+    double giveSaturatedCouplingPressure(GaussPoint *gp) const;
+
     /// Passes the average humidity of all coupled transport elements to the viscoelastic material.
     void passCoupledHumidity(const RheoChainMaterial *rheoMat, GaussPoint *slaveGp, GaussPoint *gp) const;
-
-    /// Pore (fluid) pressure acting on this Gauss point's lattice element.
-    /// In a coupled StaggeredProblem run it is read *live* from the dual
-    /// transport element (`couplingNumbers` + the transport slave problem);
-    /// when run standalone it falls back to the element's static `givePressures`
-    /// field. The caller multiplies by the Biot coefficient before adding it to
-    /// the normal stress. Returns 0 if no coupling/pressure applies.
-    double giveCouplingPressure(GaussPoint *gp, TimeStep *tStep);
 
     /// Biot coefficient used to scale the pore pressure in the stress. Base
     /// implementation returns the constant `biotCoefficient`; LatticeDamage

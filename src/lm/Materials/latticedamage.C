@@ -332,6 +332,10 @@ LatticeDamage :: giveLatticeStress3d(const FloatArrayF< 6 > &strain, GaussPoint 
     }
     answer.at(1) += waterPressure;
 
+    if ( domain->giveEngngModel()->giveMasterEngngModel() ) {
+        answer.at(1) += this->computeCoupledFluidStress(gp);
+    }
+
     double tempDeltaDissipation = calDissFlag ? computeDeltaDissipation3d(omega, reducedStrain, gp, tStep) : 0.;
     double tempDissipation = status->giveDissipation() + tempDeltaDissipation;
 
@@ -394,6 +398,23 @@ LatticeDamage :: performDamageEvaluation(GaussPoint *gp, FloatArrayF< 6 > &reduc
     status->setTempDamage(omega);
     status->setTempCrackWidth(crackWidth);
 }
+
+double
+LatticeDamage :: computeCoupledFluidStress(GaussPoint *gp) const
+{
+    if ( this->biotCoefficient == 0. && this->biotType == 0 ) {
+        return 0.;
+    }
+
+    double biot = this->biotCoefficient;
+    if ( this->biotType == 1 ) {
+        auto status = static_cast< LatticeDamageStatus * >( this->giveStatus(gp) );
+        double length = static_cast< LatticeStructuralElement * >( gp->giveElement() )->giveLength();
+        biot = this->computeBiot(status->giveTempDamage(), status->giveTempKappa(), length);
+    }
+    return biot * this->giveSaturatedCouplingPressure(gp);
+}
+
 
 double
 LatticeDamage :: computeBiot(double omega, double kappa, double le) const
