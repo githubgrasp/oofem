@@ -52,6 +52,9 @@ void
 LatticePlasticityDamageViscoelastic::initializeFrom(const std::shared_ptr<InputRecord> &ir)
 {
     LatticePlasticityDamage::initializeFrom(ir);
+    if ( this->closureStress > 0. ) {
+        OOFEM_ERROR("closure is not supported by the viscoelastic version of the model");
+    }
 
     IR_GIVE_FIELD(ir, viscoMat, _IFT_LatticePlasticityDamageViscoelastic_viscoMat); // number of slave material
 
@@ -113,7 +116,7 @@ LatticePlasticityDamageViscoelastic::evaluatePlasticityDamage(FloatArrayF< 6 > &
     auto status = static_cast< LatticePlasticityDamageViscoelasticStatus * >( this->giveStatus(gp) );
 
     stress = this->performPlasticityReturn(gp, strain, tStep);
-    if ( status->giveTempDeletionFlag() == 1 ) {
+    if ( status->giveTempDeletionFlag() == 1 || status->giveTempReturnFailedFlag() == 1 ) {
         return false;
     }
 
@@ -192,6 +195,7 @@ LatticePlasticityDamageViscoelastic::giveLatticeStress3d(const FloatArrayF< 6 > 
         if ( !success ) {
             // a trial strain must not delete the element
             status->setTempDeletionFlag(0);
+            status->setTempReturnFailedFlag(0);
             returnFailed = true;
         }
         return success && std::isfinite( norm(g) );
@@ -261,7 +265,10 @@ LatticePlasticityDamageViscoelastic::giveLatticeStress3d(const FloatArrayF< 6 > 
     this->evaluatePlasticityDamage(stress, strain, creepStress, stiffness, ratio, gp, tStep);
     if ( returnFailed && !( error <= 1.e-3 * strength ) ) {
         // no solution because the plasticity return does not converge
-        status->setTempDeletionFlag(1);
+        this->processFailedReturn(gp);
+    }
+    if ( status->giveTempReturnFailedFlag() == 1 ) {
+        return status->giveLatticeStress();
     }
     if ( status->giveTempDeletionFlag() == 1 ) {
         FloatArrayF< 6 >zeroStress;
@@ -357,7 +364,7 @@ LatticePlasticityDamageViscoelastic::give3dLatticeStiffnessMatrix(MatResponseMod
     if ( rmode == ElasticStiffness ) {
         return answer;
     } else if ( ( rmode == SecantStiffness ) || ( rmode == TangentStiffness ) ) {
-        double omega = min(status->giveTempDamage(), 0.99999);
+        double omega = status->giveTempDeletionFlag() == 1 ? 0.99999 : min(status->giveTempDamage(), 0.99999);
         return answer * ( 1. - omega );
     } else {
         OOFEM_ERROR("Unsupported stiffness mode\n");

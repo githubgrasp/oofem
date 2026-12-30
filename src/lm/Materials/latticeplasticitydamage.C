@@ -120,6 +120,68 @@ LatticePlasticityDamage::initializeFrom(const std::shared_ptr<InputRecord> &ir)
 
     this->damageFlag = 1;
     IR_GIVE_OPTIONAL_FIELD(ir, damageFlag, _IFT_LatticePlasticityDamage_damage);
+
+    this->closureStress = 0.;
+    IR_GIVE_OPTIONAL_FIELD(ir, closureStress, _IFT_LatticePlasticityDamage_closure);
+    if ( this->closureStress < 0. ) {
+        OOFEM_ERROR("closure must not be negative");
+    }
+
+    this->deletionDamage = 0.;
+    IR_GIVE_OPTIONAL_FIELD(ir, deletionDamage, _IFT_LatticePlasticityDamage_deldamage);
+    if ( this->deletionDamage < 0. || this->deletionDamage >= 1. ) {
+        OOFEM_ERROR("deldamage must be in the range from 0 to 1");
+    }
+}
+
+void
+LatticePlasticityDamage::processFailedReturn(GaussPoint *gp) const
+{
+    auto status = static_cast < LatticePlasticityDamageStatus * > ( this->giveStatus(gp) );
+    if ( this->deletionDamage > 0. && status->giveDamage() > this->deletionDamage ) {
+        status->setTempDeletionFlag(1);
+    } else {
+        status->setTempReturnFailedFlag(1);
+    }
+}
+
+double
+LatticePlasticityDamage::computeDamagedPart(double effectiveNormalStress) const
+{
+    const double s = effectiveNormalStress;
+    if ( this->closureStress == 0. || s >= 0. ) {
+        return s;
+    } else if ( s > -this->closureStress ) {
+        return s + 0.5 * s * s / this->closureStress;
+    } else {
+        return -0.5 * this->closureStress;
+    }
+}
+
+double
+LatticePlasticityDamage::computeDDamagedPart(double effectiveNormalStress) const
+{
+    const double s = effectiveNormalStress;
+    if ( this->closureStress == 0. || s >= 0. ) {
+        return 1.;
+    } else if ( s > -this->closureStress ) {
+        return 1. + s / this->closureStress;
+    } else {
+        return 0.;
+    }
+}
+
+double
+LatticePlasticityDamage::computeDamagedPartIntegral(double effectiveNormalStress) const
+{
+    const double s = effectiveNormalStress;
+    if ( this->closureStress == 0. || s >= 0. ) {
+        return 0.5 * s * s;
+    } else if ( s > -this->closureStress ) {
+        return 0.5 * s * s + s * s * s / ( 6. * this->closureStress );
+    } else {
+        return -0.5 * this->closureStress * s - this->closureStress * this->closureStress / 6.;
+    }
 }
 
 double
@@ -282,13 +344,15 @@ LatticePlasticityDamage::computeMVector(const FloatArrayF < 3 > & stress,
     double hardening = computeHardening(kappa, gp);
     double shearNorm = norm(stress [ { 1, 2 } ]);
 
+    // The potential has the same centre as the yield surface, so that the flow is pure shear where the two
+    // ellipses meet. The main ellipse dilates and the cap compacts for any flow angle.
     FloatArrayF < 3 > m;
     if ( surface == 0 ) { //main ellips
-        m.at(1) = 2. * pow(this->flowAngleOne, 2.) * stress.at(1) + 2. * ( fcLocal - this->flowAngleOne * this->flowAngleTwo * ftLocal ) * pow(this->flowAngleOne, 2.) / ( 1. + this->flowAngleOne * this->flowAngleTwo ) * hardening;
+        m.at(1) = 2. * pow(this->flowAngleOne, 2.) * stress.at(1) + 2. * ( fcLocal - this->frictionAngleOne * this->frictionAngleTwo * ftLocal ) * pow(this->flowAngleOne, 2.) / ( 1. + this->frictionAngleOne * this->frictionAngleTwo ) * hardening;
         m.at(2) = 2. * shearNorm;
         m.at(3) = fabs( m.at(1) );
     } else { //cap
-        m.at(1) = 2. * stress.at(1) / pow(this->flowAngleTwo, 2.) + 2. * ( fcLocal - this->flowAngleTwo * this->flowAngleOne * ftLocal ) / ( pow(this->flowAngleTwo, 2.) * ( 1. + this->flowAngleOne * this->flowAngleTwo ) ) * hardening;
+        m.at(1) = 2. * stress.at(1) / pow(this->flowAngleTwo, 2.) + 2. * ( fcLocal - this->frictionAngleOne * this->frictionAngleTwo * ftLocal ) / ( pow(this->flowAngleTwo, 2.) * ( 1. + this->frictionAngleOne * this->frictionAngleTwo ) ) * hardening;
         m.at(2) = 2. * shearNorm;
         m.at(3) = fabs( m.at(1) );
     }
@@ -310,7 +374,7 @@ LatticePlasticityDamage::computeDMMatrix(const FloatArrayF < 3 > & stress, const
         //Derivatives of dGDSig
         dm.at(1, 1) = 2. * pow(this->flowAngleOne, 2.);
         dm.at(1, 2) = 0.;
-        dm.at(1, 3) = 2. * ( fcLocal - this->flowAngleOne * this->flowAngleTwo * ftLocal ) * pow(this->flowAngleOne, 2.) / ( 1. + this->flowAngleOne * this->flowAngleTwo ) * dHardeningDKappa;
+        dm.at(1, 3) = 2. * ( fcLocal - this->frictionAngleOne * this->frictionAngleTwo * ftLocal ) * pow(this->flowAngleOne, 2.) / ( 1. + this->frictionAngleOne * this->frictionAngleTwo ) * dHardeningDKappa;
 
         //Derivatives of dGDTau
         dm.at(2, 1) = 0.;
@@ -325,7 +389,7 @@ LatticePlasticityDamage::computeDMMatrix(const FloatArrayF < 3 > & stress, const
         //Derivatives of dGDSig
         dm.at(1, 1) = 2. / pow(this->flowAngleTwo, 2.);
         dm.at(1, 2) = 0.;
-        dm.at(1, 3) = 2. * ( fcLocal - this->flowAngleOne * this->flowAngleTwo * ftLocal ) / ( pow(this->flowAngleTwo, 2.) * ( 1. + this->flowAngleOne * this->flowAngleTwo ) ) * dHardeningDKappa;
+        dm.at(1, 3) = 2. * ( fcLocal - this->frictionAngleOne * this->frictionAngleTwo * ftLocal ) / ( pow(this->flowAngleTwo, 2.) * ( 1. + this->frictionAngleOne * this->frictionAngleTwo ) ) * dHardeningDKappa;
 
         //Derivatives of dGDTau
         dm.at(2, 1) = 0.;
@@ -429,20 +493,20 @@ LatticePlasticityDamage::performPlasticityReturn(GaussPoint * gp,
         while ( returnResult == RR_NotConverged || subIncrementFlag == 1 ) {
             stress = mult(tangent, tempStrain - tempPlasticStrain);
 
-            tempKappa = performRegularReturn(stress, returnResult, yieldValue, surface, gp, tStep);
+            // the trial stress of a subincrement can be elastic or belong to the other ellipse
+            const double convergedKappa = status->giveTempKappaP();
+            surface = checkTransition(stress, convergedKappa, gp, tStep);
+            if ( computeYieldValue(stress, convergedKappa, surface, gp, tStep) / pow(fcLocal, 2.) > yieldTol ) {
+                tempKappa = performRegularReturn(stress, returnResult, yieldValue, surface, gp, tStep);
+            } else {
+                tempKappa = convergedKappa;
+                returnResult = RR_Converged;
+            }
 
             if ( returnResult == RR_NotConverged ) {
                 subIncrementCounter++;
                 if ( subIncrementCounter > numberOfSubIncrements ) {
-                    OOFEM_LOG_INFO( "Unstable element %d \n", gp->giveElement()->giveGlobalNumber() );
-                    OOFEM_LOG_INFO("Yield value %e \n", yieldValue);
-                    OOFEM_LOG_INFO( "ConvergedStrain value %e %e %e\n", convergedStrain.at(1), convergedStrain.at(2), convergedStrain.at(3) );
-                    OOFEM_LOG_INFO( "tempStrain value %e %e %e\n", tempStrain.at(1), tempStrain.at(2), tempStrain.at(3) );
-                    OOFEM_LOG_INFO( "deltaStrain value %e %e %e\n", deltaStrain.at(1), deltaStrain.at(2), deltaStrain.at(3) );
-                    OOFEM_LOG_INFO( "targetstrain value %e %e %e\n", strain.at(1), strain.at(2), strain.at(3) );
-
-                    OOFEM_LOG_INFO( "LatticePlasticityDamage :: performPlasticityReturn - Element %d deleted: plasticity return did not converge.\n", gp->giveElement()->giveGlobalNumber() );
-                    status->setTempDeletionFlag(1);
+                    this->processFailedReturn(gp);
                     for (int k = 0; k < 6; k++) {
                         answer.at(k + 1) = 0.;
                     }
@@ -664,6 +728,7 @@ LatticePlasticityDamage::giveLatticeStress3d(const FloatArrayF < 6 > & originalS
 
     if ( status->giveTempDeletionFlag() == 1 ) {
         //Deal with deleted element
+        status->letTempLatticeStressBe(stress);
         return stress;
     }
 
@@ -684,8 +749,14 @@ LatticePlasticityDamage::giveLatticeStress3d(const FloatArrayF < 6 > & originalS
     double tempCompressionDissipation = status->giveCompressionDissipation();
     double tempDeltaDissipation = 0., tempTensionDeltaDissipation = 0., tempShearDeltaDissipation = 0., tempCompressionDeltaDissipation = 0.;
 
+    if ( status->giveTempReturnFailedFlag() == 1 ) {
+        // keep the stress of the last step, so that the iteration can recover
+        return status->giveLatticeStress();
+    }
+
     if ( status->giveTempDeletionFlag() == 1 ) {
         //Deal with deleted element
+        status->letTempLatticeStressBe(stress);
         return stress;
     }
 
@@ -696,6 +767,9 @@ LatticePlasticityDamage::giveLatticeStress3d(const FloatArrayF < 6 > & originalS
     }
 
     stress *= ( 1. - omega );
+    if ( this->closureStress > 0. ) {
+        stress.at(1) = effectiveStress.at(1) - omega * this->computeDamagedPart( effectiveStress.at(1) );
+    }
 
     tempDeltaDissipation = computeDeltaDissipation(omega, reducedStrain, gp, tStep);
 
@@ -801,9 +875,15 @@ LatticePlasticityDamage::performDamageEvaluation(GaussPoint *gp, FloatArrayF < 6
     //Create history variables for the damage strain
     FloatArrayF < 6 > elasticReducedStrain = reducedStrain - tempPlasticStrain;
     FloatArrayF < 6 > tempDamageLatticeStrain = omega * elasticReducedStrain;
+    if ( this->closureStress > 0. ) {
+        tempDamageLatticeStrain.at(1) = omega * this->computeDamagedPart( this->eNormalMean * elasticReducedStrain.at(1) ) / this->eNormalMean;
+    }
     status->letTempDamageLatticeStrainBe(tempDamageLatticeStrain);
 
-    double crackWidth = norm( tempPlasticStrain + omega * ( reducedStrain - tempPlasticStrain ) ) * le;
+    // crack opening (tensile part only) and sliding. Rotations are not included.
+    auto crackStrain = ( tempPlasticStrain + tempDamageLatticeStrain ) [ { 0, 1, 2 } ];
+    crackStrain.at(1) = max( crackStrain.at(1), 0. );
+    double crackWidth = norm(crackStrain) * le;
 
     status->setTempKappaDOne(tempKappaDOne);
     status->setTempKappaDTwo(tempKappaDTwo);
@@ -852,6 +932,14 @@ LatticePlasticityDamage::computeDeltaDissipation(const double omega,
                                                pow( ( tempReducedStrain.at(5) + reducedStrain.at(5) ) / 2., 2.) * this->alphaTwo * this->eNormalMean +
                                                pow( ( tempReducedStrain.at(6) + reducedStrain.at(6) ) / 2., 2.) * this->alphaTwo * this->eNormalMean ) * deltaOmega;
 
+    if ( this->closureStress > 0. ) {
+        // replace the normal contributions, since damage does not act on closed cracks
+        const double meanStrain = ( tempReducedStrain.at(1) - tempPlasticStrain.at(1) + reducedStrain.at(1) - plasticStrain.at(1) ) / 2.;
+        const double meanStress = this->eNormalMean * meanStrain;
+        deltaDissPlastic += length * omega * ( meanStress - this->computeDamagedPart(meanStress) ) * deltaPlasticStrain.at(1);
+        deltaDissDamage += length * ( this->computeDamagedPartIntegral(meanStress) / this->eNormalMean - 0.5 * meanStress * meanStrain ) * deltaOmega;
+    }
+
     double totalDeltaDiss = deltaDissDamage + deltaDissPlastic;
 
     return totalDeltaDiss;
@@ -867,12 +955,27 @@ LatticePlasticityDamage::give3dLatticeStiffnessMatrix(MatResponseMode mode, Gaus
         return elastic;
     } else if ( ( mode == SecantStiffness ) || ( mode == TangentStiffness ) ) {
         auto status = static_cast < LatticePlasticityDamageStatus * > ( this->giveStatus(gp) );
-        double omega = min(status->giveTempDamage(), 0.99999);
-        return elastic * ( 1. - omega );
+        const bool deleted = status->giveTempDeletionFlag() == 1;
+        double omega = deleted ? 0.99999 : min(status->giveTempDamage(), 0.99999);
+        auto answer = elastic * ( 1. - omega );
+        if ( this->closureStress > 0. && !deleted ) {
+            // tangent of the closure law, so that closed cracks have the elastic normal stiffness
+            const double effectiveStress = this->eNormalMean * ( status->giveTempReducedLatticeStrain().at(1) - status->giveTempPlasticLatticeStrain().at(1) );
+            answer.at(1, 1) = elastic.at(1, 1) * ( 1. - omega * this->computeDDamagedPart(effectiveStress) );
+        }
+        return answer;
     } else {
         OOFEM_ERROR("Unsupported stiffness mode\n");
         return elastic;
     }
+}
+
+FloatMatrixF < 3, 3 >
+LatticePlasticityDamage::give2dLatticeStiffnessMatrix(MatResponseMode mode, GaussPoint * gp, TimeStep * tStep) const
+{
+    // same components as in giveLatticeStress2d
+    const auto stiffness = this->give3dLatticeStiffnessMatrix(mode, gp, tStep);
+    return diag( FloatArrayF < 3 > { stiffness.at(1, 1), stiffness.at(2, 2), stiffness.at(6, 6) } );
 }
 
 int
@@ -979,6 +1082,7 @@ LatticePlasticityDamageStatus::initTempStatus()
     this->tempShearDeltaDissipation = 0.;
     this->tempCompressionDeltaDissipation = 0.;
     this->tempDeletionFlag = this->deletionFlag;
+    this->tempReturnFailedFlag = 0;
 }
 
 void
@@ -1003,6 +1107,9 @@ LatticePlasticityDamageStatus::updateYourself(TimeStep *atTime)
 // temporary variables are having values corresponding to newly reached equilibrium.
 //
 {
+    if ( this->tempReturnFailedFlag == 1 ) {
+        OOFEM_ERROR("Plasticity return did not converge in element %d (damage %f) and the step cannot be accepted", this->gp->giveElement()->giveGlobalNumber(), this->damage);
+    }
     LatticeMaterialStatus::updateYourself(atTime);
     this->kappaP = this->tempKappaP;
     this->kappaDOne = this->tempKappaDOne;
@@ -1016,6 +1123,9 @@ LatticePlasticityDamageStatus::updateYourself(TimeStep *atTime)
     this->tensionDeltaDissipation = this->tempTensionDeltaDissipation;
     this->compressionDeltaDissipation = this->tempCompressionDeltaDissipation;
     this->shearDeltaDissipation = this->tempShearDeltaDissipation;
+    if ( this->tempDeletionFlag == 1 && this->deletionFlag == 0 ) {
+        OOFEM_LOG_INFO("Element %d deleted: plasticity return did not converge.\n", this->gp->giveElement()->giveGlobalNumber() );
+    }
     this->deletionFlag = this->tempDeletionFlag;
 }
 

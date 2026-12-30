@@ -1,0 +1,42 @@
+latticeplastdamclosure.out
+Crack closure of the plasticity-damage model in 2D: opened, closed, compressed and reopened. Elements 1 and 2 in series, element 3 with constant sliding
+NonLinearStatic nsteps 32 rtolv 1.e-8 stiffMode 1 maxiter 500 manrmsteps 1 controllmode 1 nmodules 1
+errorcheck
+domain 2dLattice
+OutputManager tstep_all dofman_all element_all
+ndofman 5 nelem 3 ncrosssect 2 nmat 2 nbc 3 nic 0 nltf 2 nset 0
+node 1 coords 2 0. 0. bc 3 1 1 1
+node 2 coords 2 0.002 0. bc 3 0 0 0
+node 3 coords 2 0.004 0. bc 3 2 1 1
+node 4 coords 2 0. 0.01 bc 3 1 1 1
+node 5 coords 2 0.002 0.01 bc 3 2 3 1
+lattice2D 1 nodes 2 1 2 crossSect 1 mat 1 gpCoords 2 0.001 0. width 0.002 thick 0.02
+lattice2D 2 nodes 2 2 3 crossSect 2 mat 2 gpCoords 2 0.003 0. width 0.002 thick 0.02
+lattice2D 3 nodes 2 4 5 crossSect 1 mat 1 gpCoords 2 0.001 0.01 width 0.002 thick 0.02
+latticecs 1 material 1
+latticecs 2 material 2
+latticeplastdam 1 d 0. talpha 0. e 40.e9 a1 0.3 a2 1. ft 3.e6 fc 60.e6 angle1 0.5 angle2 0.5 flow 0.25 wf 30.e-6 ahard 1.e-3 iter 100 tol 1.e-10 closure 10.e6
+latticeplastdam 2 d 0. talpha 0. e 40.e9 a1 0.3 a2 1. ft 6.e6 fc 600.e6 angle1 0.5 angle2 0.5 flow 0.25 wf 30.e-6 ahard 1.e-3 iter 100 tol 1.e-10 closure 10.e6
+BoundaryCondition 1 loadTimeFunction 1 prescribedvalue 0.
+BoundaryCondition 2 loadTimeFunction 2 prescribedvalue 1.
+BoundaryCondition 3 loadTimeFunction 1 prescribedvalue 1.e-6
+ConstantFunction 1 f(t) 1.
+PiecewiseLinFunction 2 nPoints 5 t 5 0. 10. 20. 22. 32. f(t) 5 0. 10.e-6 0. -2.e-6 12.e-6
+# Reference values agree with the closure law: normal stress = s - omega * ( s + s^2 / ( 2 * closure ) ) for -closure < s < 0 and
+# s + omega * closure / 2 for s < -closure, with the effective stress s. The shear stress is always reduced by 1 - omega.
+#%BEGIN_CHECK%
+#ELEMENT tStep 11 number 1 gp 1 keyword 139 component 1 value 2.16516413e+06 tolerance 1.e1
+#ELEMENT tStep 15 number 1 gp 1 keyword 139 component 1 value -1.46614510e+06 tolerance 1.e1
+#ELEMENT tStep 17 number 1 gp 1 keyword 139 component 1 value -2.09063978e+07 tolerance 1.e1
+#ELEMENT tStep 23 number 1 gp 1 keyword 139 component 1 value -8.09063978e+07 tolerance 1.e1
+#ELEMENT tStep 30 number 1 gp 1 keyword 139 component 1 value 8.66171477e+05 tolerance 1.e1
+#ELEMENT tStep 32 number 1 gp 1 keyword 139 component 1 value 2.12198557e+06 tolerance 1.e1
+#ELEMENT tStep 11 number 3 gp 1 keyword 139 component 1 value 2.15731913e+06 tolerance 1.e1
+#ELEMENT tStep 11 number 3 gp 1 keyword 139 component 2 value 1.69166890e+04 tolerance 1.e1
+#ELEMENT tStep 15 number 3 gp 1 keyword 139 component 1 value -2.90288204e+06 tolerance 1.e1
+#ELEMENT tStep 15 number 3 gp 1 keyword 139 component 2 value 1.69166890e+04 tolerance 1.e1
+#ELEMENT tStep 23 number 3 gp 1 keyword 139 component 1 value -1.62583718e+08 tolerance 1.e1
+#ELEMENT tStep 23 number 3 gp 1 keyword 139 component 2 value 1.69166890e+04 tolerance 1.e1
+#ELEMENT tStep 32 number 3 gp 1 keyword 139 component 1 value 2.11445375e+06 tolerance 1.e1
+#ELEMENT tStep 32 number 3 gp 1 keyword 139 component 2 value 1.47410170e+04 tolerance 1.e1
+#%END_CHECK%

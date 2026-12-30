@@ -55,6 +55,8 @@
 #define _IFT_LatticePlasticityDamage_wf1 "wf1"
 #define _IFT_LatticePlasticityDamage_ahard "ahard"
 #define _IFT_LatticePlasticityDamage_damage "damage"
+#define _IFT_LatticePlasticityDamage_closure "closure"
+#define _IFT_LatticePlasticityDamage_deldamage "deldamage"
 //@}
 
 namespace oofem {
@@ -113,6 +115,9 @@ protected:
     int deletionFlag = 0;
     int tempDeletionFlag = 1.;
 
+    /// Is one if the plasticity return failed in the last evaluation. The analysis stops if a step ends in this state.
+    int tempReturnFailedFlag = 0;
+
     int compressionFlag = 0;
 
 
@@ -166,6 +171,9 @@ public:
     void setTempDeletionFlag(int newFlag) {this->tempDeletionFlag = newFlag;}
     int giveDeletionFlag() const{ return this->deletionFlag;}
     int giveTempDeletionFlag() const{ return this->tempDeletionFlag;}
+
+    void setTempReturnFailedFlag(int newFlag) { this->tempReturnFailedFlag = newFlag; }
+    int giveTempReturnFailedFlag() const { return this->tempReturnFailedFlag; }
     
     int giveCompressionFlag() const { return compressionFlag; }
 
@@ -239,6 +247,24 @@ protected:
     ///damageFlag
     int damageFlag = 0;
 
+    /// Effective compressive stress at which a crack is fully closed. If zero, damage reduces the normal stress in compression as in tension.
+    double closureStress = 0.;
+
+    /// Elements with a failed plasticity return are deleted if their damage at the end of the last step exceeds this limit. If zero, elements are never deleted.
+    double deletionDamage = 0.;
+
+    /// Deletes the element or marks the return as failed, depending on the damage at the end of the last step
+    void processFailedReturn(GaussPoint *gp) const;
+
+    /// Part of the effective normal stress which is reduced by damage: stress = effectiveStress - omega * (this part)
+    double computeDamagedPart(double effectiveNormalStress) const;
+
+    /// Derivative of the damaged part with respect to the effective normal stress: 1 for open and 0 for closed cracks
+    double computeDDamagedPart(double effectiveNormalStress) const;
+
+    /// Integral of the damaged part over the effective normal stress, which gives the damage energy release rate
+    double computeDamagedPartIntegral(double effectiveNormalStress) const;
+
     virtual double giveTensileStrength(GaussPoint *gp, TimeStep *tStep) const { return this->give(ft_strength, gp) * this->ft; }
 
     virtual double giveCompressiveStrength(GaussPoint *gp, TimeStep *tStep) const { return this->give(fc_strength, gp) * this->fc; }
@@ -259,6 +285,9 @@ public:
     double give(int aProperty, GaussPoint *gp) const override;
 
     FloatMatrixF< 6, 6 >give3dLatticeStiffnessMatrix(MatResponseMode rMode, GaussPoint *gp, TimeStep *tStep) const override;
+
+    /// Normal, shear and in-plane bending components of the 3D stiffness matrix
+    FloatMatrixF< 3, 3 >give2dLatticeStiffnessMatrix(MatResponseMode rMode, GaussPoint *gp, TimeStep *tStep) const override;
 
     bool hasMaterialModeCapability(MaterialMode mode) const override;
 

@@ -1,0 +1,31 @@
+latticedamagecrackwidth.out
+Crack width in tension and compression. Element 1: opened by 1.e-5, closed, compressed by 5.e-6. Element 2: the same with constant sliding of 2.e-6
+NonLinearStatic nsteps 6 controllmode 1 rtolv 1.e-6 stiffMode 1 maxiter 500 nmodules 1
+errorcheck
+domain 2dLattice
+OutputManager tstep_all dofman_all element_all
+ndofman 4 nelem 2 ncrosssect 1 nmat 1 nbc 3 nic 0 nltf 2 nset 0
+node 1 coords 2 0. 0. bc 3 1 1 1
+node 2 coords 2 0.002 0. bc 3 2 1 1
+node 3 coords 2 0. 0.01 bc 3 1 1 1
+node 4 coords 2 0.002 0.01 bc 3 2 3 1
+lattice2D 1 nodes 2 1 2 crossSect 1 mat 1 gpCoords 2 0.001 0. width 0.002 thick 0.02
+lattice2D 2 nodes 2 3 4 crossSect 1 mat 1 gpCoords 2 0.001 0.01 width 0.002 thick 0.02
+latticecs 1 material 1
+# Element 1: linear softening gives omega = ( E eps - ft ) / ( E eps - ft eps l / wf ) = 0.98597561 for eps l = 1.e-5.
+# The crack width is omega * sqrt( opening^2 + sliding^2 ), where the opening is zero in compression.
+latticedamage 1 d 0 talpha 0. e 30.e9 e0 100.e-6 wf 33.e-6 coh 2. ec 10. stype 1
+BoundaryCondition 1 loadTimeFunction 1 prescribedvalue 0.
+BoundaryCondition 2 loadTimeFunction 2 prescribedvalue 1.
+BoundaryCondition 3 loadTimeFunction 1 prescribedvalue 2.e-6
+ConstantFunction 1 f(t) 1.
+PiecewiseLinFunction 2 nPoints 4 t 4 0. 1. 3. 5. f(t) 4 0. 10.e-6 0. -5.e-6
+#%BEGIN_CHECK%
+#ELEMENT tStep 2 number 1 gp 1 keyword 90 component 1 value 9.8597561e-06 tolerance 1.e-11
+#ELEMENT tStep 3 number 1 gp 1 keyword 90 component 1 value 4.9298780e-06 tolerance 1.e-11
+#ELEMENT tStep 4 number 1 gp 1 keyword 90 component 1 value 0.0 tolerance 1.e-11
+#ELEMENT tStep 6 number 1 gp 1 keyword 90 component 1 value 0.0 tolerance 1.e-11
+#ELEMENT tStep 2 number 2 gp 1 keyword 90 component 1 value 1.0063844e-05 tolerance 1.e-11
+#ELEMENT tStep 4 number 2 gp 1 keyword 90 component 1 value 1.9736822e-06 tolerance 1.e-11
+#ELEMENT tStep 6 number 2 gp 1 keyword 90 component 1 value 1.9736822e-06 tolerance 1.e-11
+#%END_CHECK%

@@ -203,6 +203,14 @@ The resulting yield function :math:`f` is
 
 Here parameters :math:`\alpha` and :math:`\beta` are the slopes, and :math:`f_{\rm c}` and :math:`f_{\rm t}` are the strength parameters shown in Figure ``plastdamyieldfig``. The hardening function :math:`q` controls the shape of the yield function.
 
+By default, damage reduces the normal stress in both tension and compression. If the parameter :param:`closure` (:math:`\sigma_{\rm cl}`) is given, the normal stress is
+
+.. math::
+
+   \sigma_{\rm n} = \left\{ \begin{array}{ll} \left(1-\omega\right) \bar{\sigma}_{\rm n} & \mbox{if $\bar{\sigma}_{\rm n} \geq 0$} \\ \bar{\sigma}_{\rm n} - \omega \left( \bar{\sigma}_{\rm n} + \dfrac{\bar{\sigma}_{\rm n}^2}{2 \sigma_{\rm cl}} \right) & \mbox{if $-\sigma_{\rm cl} < \bar{\sigma}_{\rm n} < 0$} \\ \bar{\sigma}_{\rm n} + \omega \dfrac{\sigma_{\rm cl}}{2} & \mbox{if $\bar{\sigma}_{\rm n} \leq -\sigma_{\rm cl}$} \end{array} \right.
+
+so that the normal stiffness increases smoothly from :math:`\left(1-\omega\right)E` to :math:`E` when a crack closes. The shear and rotational components are always reduced by :math:`\left(1-\omega\right)`. If the damaged stiffness is used (``stiffMode`` 0 or 1), it should be updated in every iteration (``manrmsteps 1``), because the stiffness of a closing crack increases within a step.
+
 The model parameters are summarised in :numref:`latticeplastdam_table`.
 
 .. table:: Combined plasticity damage model for lattice elements
@@ -218,7 +226,8 @@ The model parameters are summarised in :numref:`latticeplastdam_table`.
    |                    | :optelemparam:`angle2{rn}` :optelemparam:`flow{rn}` :optelemparam:`stype{rn}`                |
    |                    | :elemparam:`wf{rn}` :optelemparam:`ft1{rn}` :optelemparam:`wf1{rn}`                          |
    |                    | :optelemparam:`ahard{rn}` :optelemparam:`damage{in}` :optelemparam:`sub{in}`                 |
-   |                    | :optelemparam:`tol{rn}` :optelemparam:`iter{in}`                                             |
+   |                    | :optelemparam:`tol{rn}` :optelemparam:`iter{in}` :optelemparam:`closure{rn}`                 |
+   |                    | :optelemparam:`deldamage{rn}`                                                                |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Parameters         | - material number                                                                            |
    |                    | - :param:`d` material density                                                                |
@@ -230,9 +239,13 @@ The model parameters are summarised in :numref:`latticeplastdam_table`.
    |                    | - :optparam:`a2` ratio of rotational and normal modulus. Default is 1.                       |
    |                    | - :param:`ft` tensile strength                                                               |
    |                    | - :param:`fc` compressive strength                                                           |
-   |                    | - :optparam:`angle1` ratio of compressive and tensile strength. Default is 0.5               |
-   |                    | - :optparam:`angle2` ratio of compressive and tensile strength. Default is 0.5               |
-   |                    | - :optparam:`flow` ratio of compressive and tensile strength. Default is 0.25                |
+   |                    | - :optparam:`angle1` ratio of the shear to the normal semi-axis of the main yield ellipse.   |
+   |                    |   Default is 0.23. Values above 0.5 give a warning.                                          |
+   |                    | - :optparam:`angle2` ratio of the normal to the shear semi-axis of the cap ellipse.          |
+   |                    |   Default is 0.5                                                                             |
+   |                    | - :optparam:`flow` controls the dilation, i.e. the ratio of normal to shear plastic strain   |
+   |                    |   on the main ellipse. The flow potential has the same centre as the yield surface.          |
+   |                    |   Default is :param:`angle1` (associated flow), which is also the maximum value.             |
    |                    | - :optparam:`stype` softening types: 0-exponential, 1-bilinear. Default is 0                 |
    |                    | - :param:`wf` displacement threshold related to fracture energy used in both softening       |
    |                    |   types.                                                                                     |
@@ -249,6 +262,11 @@ The model parameters are summarised in :numref:`latticeplastdam_table`.
    |                    |   is 1.e-6.                                                                                  |
    |                    | - :optparam:`iter` maximum number of iterations for the stress return of the plasticity      |
    |                    |   model. Default is 100.                                                                     |
+   |                    | - :optparam:`closure` effective compressive stress at which cracks are fully closed. If      |
+   |                    |   given, damage does not act on normal compression. Default is 0 (not used).                 |
+   |                    | - :optparam:`deldamage` damage above which an element is deleted if its plasticity return    |
+   |                    |   does not converge, e.g. 0.99 for parts which detach. Otherwise, the analysis stops.        |
+   |                    |   Default is 0 (elements are never deleted).                                                 |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Supported modes    | 3dlattice                                                                                    |
    +--------------------+----------------------------------------------------------------------------------------------+
@@ -481,9 +499,13 @@ The model description and parameters are summarized in :numref:`latticeplasticda
    |                    | - :optparam:`a2` ratio of rotational and normal modulus. Default is 1.                       |
    |                    | - :param:`ft` tensile strength                                                               |
    |                    | - :param:`fc` compressive strength                                                           |
-   |                    | - :optparam:`angle1` ratio of compressive and tensile strength. Default is 0.5               |
-   |                    | - :optparam:`angle2` ratio of compressive and tensile strength. Default is 0.5               |
-   |                    | - :optparam:`flow` ratio of compressive and tensile strength. Default is 0.25                |
+   |                    | - :optparam:`angle1` ratio of the shear to the normal semi-axis of the main yield ellipse.   |
+   |                    |   Default is 0.23. Values above 0.5 give a warning.                                          |
+   |                    | - :optparam:`angle2` ratio of the normal to the shear semi-axis of the cap ellipse.          |
+   |                    |   Default is 0.5                                                                             |
+   |                    | - :optparam:`flow` controls the dilation, i.e. the ratio of normal to shear plastic strain   |
+   |                    |   on the main ellipse. The flow potential has the same centre as the yield surface.          |
+   |                    |   Default is :param:`angle1` (associated flow), which is also the maximum value.             |
    |                    | - :optparam:`stype` softening types: 0-exponential, 1-bilinear. Default is 0                 |
    |                    | - :param:`wf` displacement threshold related to fracture energy used in both softening       |
    |                    |   types.                                                                                     |

@@ -391,7 +391,10 @@ LatticeDamage :: performDamageEvaluation(GaussPoint *gp, FloatArrayF< 6 > &reduc
     //Compute crack width; use the crack spacing sm as the band width when given.
     double length = ( this->sm > 0. ) ? this->sm
                   : ( static_cast< LatticeStructuralElement * >( gp->giveElement() ) )->giveLength();
-    double crackWidth = omega * norm(reducedStrain [ { 0, 1, 2 } ]) * length;
+    // crack opening (tensile part only) and sliding. Rotations are not included.
+    auto crackStrain = reducedStrain [ { 0, 1, 2 } ];
+    crackStrain.at(1) = max( crackStrain.at(1), 0. );
+    double crackWidth = omega * norm(crackStrain) * length;
 
     status->setTempEquivalentStrain(equivStrain);
     status->setTempKappa(tempKappa);
