@@ -113,7 +113,7 @@ protected:
     double tempShearDeltaDissipation = 0.;
 
     int deletionFlag = 0;
-    int tempDeletionFlag = 1.;
+    int tempDeletionFlag = 0;
 
     /// Is one if the plasticity return failed in the last evaluation. The analysis stops if a step ends in this state.
     int tempReturnFailedFlag = 0;
