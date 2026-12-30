@@ -54,9 +54,16 @@ LatticeDamageViscoelastic :: initializeFrom(const std::shared_ptr<InputRecord> &
 {
     LatticeDamage :: initializeFrom(ir);
 
+    if ( this->tCrit != 0. ) {
+        OOFEM_ERROR("tcrit is not supported, because the viscoelastic material does not depend on tcrit");
+    }
+    if ( this->calDissFlag != 0 ) {
+        OOFEM_ERROR("caldiss is not supported, because the dissipation due to creep is not computed");
+    }
+
     IR_GIVE_FIELD(ir, viscoMat, _IFT_LatticeDamageViscoelastic_viscoMat); // number of slave material
 
-    RheoChainMaterial *rheoMat = static_cast< RheoChainMaterial * >( domain->giveMaterial(this->viscoMat) );
+    RheoChainMaterial *rheoMat = this->giveViscoelasticMaterial(this->viscoMat);
 
     // override elastic modulus by the one given by the compliance function
     double timeFactor = 0.;
@@ -106,8 +113,6 @@ LatticeDamageViscoelastic :: giveLatticeStress3d(const FloatArrayF< 6 > &totalSt
                                                  GaussPoint *gp,
                                                  TimeStep *tStep)
 {
-    double tol = 1.e-12; // error in order of Pascals
-
     auto *status = static_cast< LatticeDamageViscoelasticStatus * >( this->giveStatus(gp) );
 
     RheoChainMaterial *rheoMat = static_cast< RheoChainMaterial * >( domain->giveMaterial(this->viscoMat) );
@@ -121,59 +126,97 @@ LatticeDamageViscoelastic :: giveLatticeStress3d(const FloatArrayF< 6 > &totalSt
     status->setE0(this->give(e0_ID, gp) * this->e0Mean);
     status->initTempStatus();
 
-    FloatArrayF< 6 >reducedStrain;
+    // strain without the parts which do not depend on the stress
+    auto reducedStrain = totalStrain;
+    FloatArray indepStrain = this->computeStressIndependentStrainVector(gp, tStep, VM_Total);
+    if ( indepStrain.giveSize() > 0 ) {
+        reducedStrain -= FloatArrayF< 6 >(indepStrain);
+    }
+
+    const auto stiffness = diag( LatticeLinearElastic :: give3dLatticeStiffnessMatrix(ElasticStiffness, gp, tStep) );
+
+    auto computeCreepStress = [ & ](const FloatArrayF< 6 > &strain) {
+        FloatArray viscoStress;
+        rheoMat->giveRealStressVector(viscoStress, rChGP, strain, tStep);
+        return FloatArrayF< 6 >(viscoStress);
+    };
+
+    // The creep stress is linear in the strain: creepStress = undamagedStress - creepStiffness * damageStrain
+    const auto undamagedStress = computeCreepStress(reducedStrain);
+    const double probe = 1.e-4;
+    auto probeStrain = reducedStrain;
+    for ( int i = 1; i <= 6; i++ ) {
+        probeStrain.at(i) -= probe;
+    }
+    const auto probeStress = computeCreepStress(probeStrain);
+
+    FloatArrayF< 6 >compliance; // 1 - creepStiffness / stiffness
+    for ( int i = 1; i <= 6; i++ ) {
+        compliance.at(i) = stiffness.at(i) > 0. ? 1. - ( undamagedStress.at(i) - probeStress.at(i) ) / ( probe * stiffness.at(i) ) : 0.;
+    }
+
+    // strain of the damage model for which its stress is equal to the creep stress
+    auto computeQuasiStrain = [ & ](double omega) {
+        FloatArrayF< 6 >strain;
+        for ( int i = 1; i <= 6; i++ ) {
+            strain.at(i) = stiffness.at(i) > 0. ? undamagedStress.at(i) / ( stiffness.at(i) * ( 1. - compliance.at(i) * omega ) ) : reducedStrain.at(i);
+        }
+        if ( this->closureStress > 0. && undamagedStress.at(1) < 0. ) {
+            // inverse of the closure law
+            const double factor = compliance.at(1) * omega;
+            const double s = undamagedStress.at(1);
+            if ( s <= -this->closureStress * ( 1. - 0.5 * factor ) ) {
+                strain.at(1) = ( s - 0.5 * factor * this->closureStress ) / stiffness.at(1);
+            } else {
+                strain.at(1) = 2. * s / ( 1. - factor + sqrt( ( 1. - factor ) * ( 1. - factor ) - 2. * factor * s / this->closureStress ) ) / stiffness.at(1);
+            }
+        }
+        return strain;
+    };
+
+    // damage obtained from the strain which belongs to the given damage
     FloatArrayF< 6 >quasiReducedStrain;
-
-    FloatArrayF< 6 >stress;
-    FloatArrayF< 6 >tempStress;
-    FloatArray viscoStress;
-
-    FloatArray indepStrain;
-
-    int itercount = 1;
-    double tolerance = 1.;
-
-    // componentes which do not change during iterations
-    indepStrain = this->computeStressIndependentStrainVector(gp, tStep, VM_Total);
-    auto elasticStiffnessMatrix = LatticeLinearElastic :: give3dLatticeStiffnessMatrix(ElasticStiffness, gp, tStep);
-
-    do {
-        if ( itercount > 100 ) {
-            printf("tolerance = %e and itercount = %d\n", tolerance, itercount);
-            OOFEM_ERROR("Algorithm not converging");
-        }
-
-        //total strain
-        reducedStrain = totalStrain;
-
-        if ( indepStrain.giveSize() > 0 ) {
-            reducedStrain -= FloatArrayF< 6 >(indepStrain);
-        }
-
-        FloatArrayF< 6 >tempDamageLatticeStrain = status->giveTempDamageLatticeStrain();
-        reducedStrain -= FloatArrayF< 6 >(tempDamageLatticeStrain);
-
-        rheoMat->giveRealStressVector(viscoStress, rChGP, reducedStrain, tStep);
-
-        tempStress = FloatArrayF< 6 >(viscoStress);
-
-        for ( int i = 1; i <= 6; i++ ) { // only diagonal terms matter
-            quasiReducedStrain.at(i) = tempStress.at(i) / elasticStiffnessMatrix.at(i, i);
-        }
-
-        quasiReducedStrain += tempDamageLatticeStrain;
-
+    auto evaluateDamage = [ & ](double omega) {
+        quasiReducedStrain = computeQuasiStrain(omega);
         LatticeDamage :: performDamageEvaluation(gp, quasiReducedStrain);
-        double tempDamage = status->giveTempDamage();
+        return status->giveTempDamage();
+    };
 
-        for ( int i = 1; i <= 6; i++ ) { // only diagonal terms matter
-            stress.at(i) = elasticStiffnessMatrix.at(i, i) * quasiReducedStrain.at(i) * ( 1. - tempDamage );
+    // the solution lies between the damage of the last step and complete damage
+    double lower = status->giveDamage();
+    double omega = evaluateDamage(lower);
+    if ( omega > lower ) {
+        double upper = 1.;
+        for ( int nite = 0; nite < 200 && upper - lower > 1.e-15; nite++ ) {
+            // fixed point iteration, with bisection if it is slow
+            const double trial = ( nite % 3 == 2 || omega <= lower || omega >= upper ) ? 0.5 * ( lower + upper ) : omega;
+            omega = evaluateDamage(trial);
+            if ( omega == trial ) {
+                break;
+            } else if ( omega > trial ) {
+                lower = trial;
+            } else {
+                upper = trial;
+            }
         }
+    }
 
-        tolerance = norm(stress - tempStress) / this->eNormalMean;
+    // damage strain, based on the same stiffness as the stress
+    FloatArrayF< 6 >damageStrain = omega * quasiReducedStrain;
+    if ( this->closureStress > 0. ) {
+        damageStrain.at(1) = omega * this->computeDamagedPart( stiffness.at(1) * quasiReducedStrain.at(1) ) / stiffness.at(1);
+    }
+    status->letTempDamageLatticeStrainBe(damageStrain);
 
-        itercount++;
-    } while ( tolerance >= tol );
+    auto tempStress = computeCreepStress(reducedStrain - damageStrain);
+
+    double error = 0.;
+    for ( int i = 1; i <= 6; i++ ) {
+        error = max( error, fabs( stiffness.at(i) * ( quasiReducedStrain.at(i) - damageStrain.at(i) ) - tempStress.at(i) ) );
+    }
+    if ( error > 1.e-6 * this->eNormalMean * this->e0Mean + 1.e-8 * norm(undamagedStress) ) {
+        OOFEM_WARNING("Stress error %e between viscoelastic and damage part in element %d", error, gp->giveElement()->giveNumber() );
+    }
 
     // fluid pressure acts on the solid only if the material is saturated
     tempStress.at(1) += this->computeCoupledFluidStress(gp);
@@ -208,7 +251,24 @@ LatticeDamageViscoelastic :: give3dLatticeStiffnessMatrix(MatResponseMode rmode,
 
     answer *= ( Eincr / this->eNormalMean );
 
-    return answer;
+    if ( rmode == ElasticStiffness ) {
+        return answer;
+    } else if ( ( rmode == SecantStiffness ) || ( rmode == TangentStiffness ) ) {
+        const double omega = min(status->giveTempDamage(), 0.99999);
+        const double elasticNormal = answer.at(1, 1);
+        answer *= ( 1. - omega );
+        if ( this->closureStress > 0. ) {
+            // tangent of the closure law in series with the creep strain, for constant damage
+            const double ratio = Eincr / this->eNormalMean;
+            const double effectiveStress = elasticNormal / ratio * status->giveTempReducedLatticeStrain().at(1);
+            const double reduction = 1. - omega * this->computeDDamagedPart(effectiveStress);
+            answer.at(1, 1) = elasticNormal * reduction / ( ratio + ( 1. - ratio ) * reduction );
+        }
+        return answer;
+    } else {
+        OOFEM_ERROR("Unsupported stiffness mode\n");
+        return answer;
+    }
 }
 
 FloatMatrixF< 3, 3 >
@@ -232,7 +292,24 @@ LatticeDamageViscoelastic :: give2dLatticeStiffnessMatrix(MatResponseMode rmode,
 
     answer *= ( Eincr / this->eNormalMean );
 
-    return answer;
+    if ( rmode == ElasticStiffness ) {
+        return answer;
+    } else if ( ( rmode == SecantStiffness ) || ( rmode == TangentStiffness ) ) {
+        const double omega = min(status->giveTempDamage(), 0.99999);
+        const double elasticNormal = answer.at(1, 1);
+        answer *= ( 1. - omega );
+        if ( this->closureStress > 0. ) {
+            // tangent of the closure law in series with the creep strain, for constant damage
+            const double ratio = Eincr / this->eNormalMean;
+            const double effectiveStress = elasticNormal / ratio * status->giveTempReducedLatticeStrain().at(1);
+            const double reduction = 1. - omega * this->computeDDamagedPart(effectiveStress);
+            answer.at(1, 1) = elasticNormal * reduction / ( ratio + ( 1. - ratio ) * reduction );
+        }
+        return answer;
+    } else {
+        OOFEM_ERROR("Unsupported stiffness mode\n");
+        return answer;
+    }
 }
 
 

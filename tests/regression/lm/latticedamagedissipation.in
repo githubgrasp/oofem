@@ -1,0 +1,34 @@
+latticedamagedissipation.out
+Dissipation of the scalar damage model: three elements with linear, bilinear and exponential softening, fully opened in 10 steps
+NonLinearStatic nsteps 11 controllmode 1 rtolv 1.e-6 stiffMode 1 maxiter 500 nmodules 1
+errorcheck
+domain 2dLattice
+OutputManager tstep_all dofman_all element_all
+ndofman 6 nelem 3 ncrosssect 3 nmat 3 nbc 3 nic 0 nltf 3 nset 0
+node 1 coords 2 0. 0 bc 3 1 1 1
+node 2 coords 2 0.002 0 bc 3 2 1 1
+node 3 coords 2 0. 0.01 bc 3 1 1 1
+node 4 coords 2 0.002 0.01 bc 3 2 1 1
+node 5 coords 2 0. 0.02 bc 3 1 1 1
+node 6 coords 2 0.002 0.02 bc 3 2 1 1
+lattice2D 1 nodes 2 1 2 crossSect 1 mat 1 gpCoords 2 0.001 0 width 0.002 thick 0.02
+lattice2D 2 nodes 2 3 4 crossSect 2 mat 2 gpCoords 2 0.001 0.01 width 0.002 thick 0.02
+lattice2D 3 nodes 2 5 6 crossSect 3 mat 3 gpCoords 2 0.001 0.02 width 0.002 thick 0.02
+latticecs 1 material 1
+latticecs 2 material 2
+latticecs 3 material 3
+latticedamage 1 d 0 talpha 0. e 30.e9 a1 0.3 a2 1. coh 2. ec 10. ft 3.e6 wf 30.e-6 stype 1 caldiss 1
+latticedamage 2 d 0 talpha 0. e 30.e9 a1 0.3 a2 1. coh 2. ec 10. ft 3.e6 wf 30.e-6 stype 2 caldiss 1
+latticedamage 3 d 0 talpha 0. e 30.e9 a1 0.3 a2 1. coh 2. ec 10. ft 3.e6 wf 30.e-6 stype 3 caldiss 1
+BoundaryCondition 1 loadTimeFunction 1 prescribedvalue 0.
+BoundaryCondition 2 loadTimeFunction 2 prescribedvalue 1.
+BoundaryCondition 3 loadTimeFunction 3 prescribedvalue 1.
+ConstantFunction 1 f(t) 1.
+PiecewiseLinFunction 2 nPoints 2 t 2 0 10 f(t) 2 0 0.0006
+PiecewiseLinFunction 3 nPoints 2 t 2 0 10 f(t) 2 0 0
+# The dissipation is equal to the fracture energy: ft * wf / 2 = 45, ft * wf * ( wfratio + e0ratio ) / 2 = 20.25 and ft * wf = 90.
+#%BEGIN_CHECK%
+#ELEMENT tStep 11 number 1 gp 1 keyword 84 component 1 value 45 tolerance 0.1
+#ELEMENT tStep 11 number 2 gp 1 keyword 84 component 1 value 20.25 tolerance 0.1
+#ELEMENT tStep 11 number 3 gp 1 keyword 84 component 1 value 90 tolerance 0.1
+#%END_CHECK%

@@ -247,23 +247,11 @@ protected:
     ///damageFlag
     int damageFlag = 0;
 
-    /// Effective compressive stress at which a crack is fully closed. If zero, damage reduces the normal stress in compression as in tension.
-    double closureStress = 0.;
-
     /// Elements with a failed plasticity return are deleted if their damage at the end of the last step exceeds this limit. If zero, elements are never deleted.
     double deletionDamage = 0.;
 
     /// Deletes the element or marks the return as failed, depending on the damage at the end of the last step
     void processFailedReturn(GaussPoint *gp) const;
-
-    /// Part of the effective normal stress which is reduced by damage: stress = effectiveStress - omega * (this part)
-    double computeDamagedPart(double effectiveNormalStress) const;
-
-    /// Derivative of the damaged part with respect to the effective normal stress: 1 for open and 0 for closed cracks
-    double computeDDamagedPart(double effectiveNormalStress) const;
-
-    /// Integral of the damaged part over the effective normal stress, which gives the damage energy release rate
-    double computeDamagedPartIntegral(double effectiveNormalStress) const;
 
     virtual double giveTensileStrength(GaussPoint *gp, TimeStep *tStep) const { return this->give(ft_strength, gp) * this->ft; }
 

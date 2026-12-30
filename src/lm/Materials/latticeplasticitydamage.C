@@ -66,6 +66,10 @@ LatticePlasticityDamage::initializeFrom(const std::shared_ptr<InputRecord> &ir)
 {
     LatticeLinearElastic::initializeFrom(ir);
 
+    if ( this->tCrit != 0. ) {
+        OOFEM_ERROR("tcrit is not supported, because the plasticity part does not depend on the temperature");
+    }
+
     yieldTol = 1.e-6;
     IR_GIVE_OPTIONAL_FIELD(ir, yieldTol, _IFT_LatticePlasticityDamage_tol);
 
@@ -142,45 +146,6 @@ LatticePlasticityDamage::processFailedReturn(GaussPoint *gp) const
         status->setTempDeletionFlag(1);
     } else {
         status->setTempReturnFailedFlag(1);
-    }
-}
-
-double
-LatticePlasticityDamage::computeDamagedPart(double effectiveNormalStress) const
-{
-    const double s = effectiveNormalStress;
-    if ( this->closureStress == 0. || s >= 0. ) {
-        return s;
-    } else if ( s > -this->closureStress ) {
-        return s + 0.5 * s * s / this->closureStress;
-    } else {
-        return -0.5 * this->closureStress;
-    }
-}
-
-double
-LatticePlasticityDamage::computeDDamagedPart(double effectiveNormalStress) const
-{
-    const double s = effectiveNormalStress;
-    if ( this->closureStress == 0. || s >= 0. ) {
-        return 1.;
-    } else if ( s > -this->closureStress ) {
-        return 1. + s / this->closureStress;
-    } else {
-        return 0.;
-    }
-}
-
-double
-LatticePlasticityDamage::computeDamagedPartIntegral(double effectiveNormalStress) const
-{
-    const double s = effectiveNormalStress;
-    if ( this->closureStress == 0. || s >= 0. ) {
-        return 0.5 * s * s;
-    } else if ( s > -this->closureStress ) {
-        return 0.5 * s * s + s * s * s / ( 6. * this->closureStress );
-    } else {
-        return -0.5 * this->closureStress * s - this->closureStress * this->closureStress / 6.;
     }
 }
 

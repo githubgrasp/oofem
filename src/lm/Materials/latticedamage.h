@@ -56,6 +56,7 @@
 
 #define _IFT_LatticeDamage_btype "btype"
 #define _IFT_LatticeDamage_calDiss "caldiss"
+#define _IFT_LatticeDamage_closure "closure"
 //@}
 
 namespace oofem {
@@ -217,8 +218,6 @@ public:
 
     virtual double computeDamageParam(double kappa, GaussPoint *gp) const;
     ///Compute increment of dissipation for post-processing reasons
-    double computeDeltaDissipation2d(double omega, const FloatArrayF< 3 > &reducedStrain, GaussPoint *gp, TimeStep *atTime) const;
-
     double computeDeltaDissipation3d(double omega, const FloatArrayF< 6 > &reducedStrain, GaussPoint *gp, TimeStep *atTime) const;
 
     std::unique_ptr< MaterialStatus > CreateStatus(GaussPoint *gp) const override;

@@ -104,6 +104,8 @@ Furthermore, :math:`\omega` is the damage variable varying from 0 (undamaged) to
 Also, :math:`\mathbf{D}_{\rm e}` is the elastic stiffness matrix which is based on the elastic modulus of the lattice material :math:`E`, and a parameter :math:`a_1` which is the ratio of the modulus of the shear and normal direction.
 The strength envelope (onset of damage) is elliptic and determined by three parameters, :math:`f_{\rm t}`, :math:`f_{\rm q}`, and :math:`f_{\rm c}`. The evolution of the damage variable :math:`\omega` is controlled by normal stress-normal crack opening law. The three possible laws are linear, bilinear, and exponential.
 
+By default, damage reduces the normal stress in both tension and compression. If the parameter :param:`closure` is given, cracks close in compression with the same law as for :descitem:`latticeplastdam`, where the effective normal stress is :math:`\bar{\sigma}_{\rm n} = E \varepsilon_{\rm n}`. The shear and rotational components are always reduced by :math:`\left(1-\omega\right)`. If the damaged stiffness is used (``stiffMode`` 0 or 1), it should be updated in every iteration (``manrmsteps 1``).
+
 This simple damage material model for lattice elements has been used in many recent articles. For instance, the two-dimensional version has been used in [GraJir10]_. An example of an application of the three-dimensional version of the model is found in [GraBol16]_.
 
 The model parameters are summarised in :numref:`latticedamage_table`.
@@ -118,7 +120,10 @@ The model parameters are summarised in :numref:`latticedamage_table`.
    | Record Format      | :descitem:`latticedamage` :elemparam:`in` :elemparam:`d{rn}` :optelemparam:`talpha{rn}`      |
    |                    | :elemparam:`e{rn}` :optelemparam:`a1{rn}` :optelemparam:`a2{rn}` :optelemparam:`e0{rn}`      |
    |                    | :optelemparam:`coh{rn}` :optelemparam:`ec{rn}` :optelemparam:`stype{rn}`                     |
-   |                    | :optelemparam:`wf{rn}` :optelemparam:`wf1{rn}`                                               |
+   |                    | :optelemparam:`wf{rn}`                                                                       |
+   |                    | :optelemparam:`ft{rn}` :optelemparam:`gf{rn}` :optelemparam:`wfratio{rn}`                    |
+   |                    | :optelemparam:`e0ratio{rn}` :optelemparam:`sm{rn}`                                           |
+   |                    | :optelemparam:`closure{rn}` :optelemparam:`caldiss{in}`                                      |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Parameters         | - material number                                                                            |
    |                    | - :param:`d` material density                                                                |
@@ -127,17 +132,29 @@ The model parameters are summarised in :numref:`latticedamage_table`.
    |                    | - :param:`e` normal modulus of lattice material                                              |
    |                    | - :optparam:`a1` ratio of shear and normal modulus. Default is 1.                            |
    |                    | - :optparam:`a2` ratio of rotational and normal modulus. Default is 1.                       |
-   |                    | - :param:`e0` strain at tensile strength: :math:`f_{\rm t}/E`                                |
-   |                    | - :param:`coh` ratio of shear and tensile strength: :math:`f_{\rm q}/f_{\rm t}`              |
-   |                    | - :param:`ec` ratio of compressive and tensile strength: :math:`f_{\rm c}/f_{\rm t}`         |
+   |                    | - :optparam:`e0` strain at tensile strength: :math:`f_{\rm t}/E`. Either ``e0`` or ``ft``    |
+   |                    |   is given.                                                                                  |
+   |                    | - :optparam:`ft` tensile strength, from which ``e0`` is calculated.                          |
+   |                    | - :optparam:`coh` ratio of shear and tensile strength: :math:`f_{\rm q}/f_{\rm t}`.          |
+   |                    |   Default is 2.                                                                              |
+   |                    | - :optparam:`ec` ratio of compressive and tensile strength: :math:`f_{\rm c}/f_{\rm t}`.     |
+   |                    |   Default is 10.                                                                             |
    |                    | - :optparam:`stype` softening types: 1-linear, 2-bilinear and 3-exponential. Default is 1.   |
-   |                    | - :param:`wf` displacement threshold related to fracture energy used in all three softening  |
-   |                    |   types.                                                                                     |
-   |                    | - :optparam:`wf1` displacement threshold related to softening type 2. Default is wf1=0.15    |
-   |                    |   wf.                                                                                        |
-   |                    | - :optparam:`e01` strain threshold related to softening type 2. Default is wf1=0.15 wf       |
+   |                    | - :optparam:`wf` displacement threshold related to fracture energy used in all three         |
+   |                    |   softening types. Either ``wf`` or ``gf`` is given.                                         |
+   |                    | - :optparam:`gf` fracture energy, from which ``wf`` is calculated.                           |
+   |                    | - :optparam:`wfratio` crack opening at the kink of the bilinear softening (``stype`` 2)      |
+   |                    |   divided by ``wf``. Default is 0.15.                                                        |
+   |                    | - :optparam:`e0ratio` stress at the kink of the bilinear softening (``stype`` 2) divided by  |
+   |                    |   the tensile strength. Default is 0.3.                                                      |
+   |                    | - :optparam:`sm` crack spacing, which replaces the element length in the softening law and   |
+   |                    |   the crack width. By default, the element length is used.                                   |
    |                    | - :optparam:`bio` Biot's coefficient.                                                        |
    |                    | - :optparam:`btype` Type to consider how Biot's coefficient changes with crack opening.      |
+   |                    | - :optparam:`closure` effective compressive stress at which cracks are fully closed. If      |
+   |                    |   given, damage does not act on normal compression. Default is 0 (not used).                 |
+   |                    | - :optparam:`caldiss` if 1, the dissipated energy per cross-section area is computed for     |
+   |                    |   output (``IST_DissWork``, ``IST_DeltaDissWork``). Default is 0.                            |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Supported modes    | 2dlattice, 3dlattice                                                                         |
    +--------------------+----------------------------------------------------------------------------------------------+
@@ -391,7 +408,10 @@ The model description and parameters are summarized in :numref:`latticedamagevis
    |                    | :elemparam:`timefactor{rn}` :elemparam:`d{rn}` :optelemparam:`talpha{rn}`                    |
    |                    | :optelemparam:`calpha{rn}` :elemparam:`e{rn}` :optelemparam:`a1{rn}` :optelemparam:`a2{rn}`  |
    |                    | :optelemparam:`e0{rn}` :optelemparam:`coh{rn}` :optelemparam:`ec{rn}`                        |
-   |                    | :optelemparam:`stype{rn}` :optelemparam:`wf{rn}` :optelemparam:`wf1{rn}`                     |
+   |                    | :optelemparam:`stype{rn}` :optelemparam:`wf{rn}`                                             |
+   |                    | :optelemparam:`ft{rn}` :optelemparam:`gf{rn}` :optelemparam:`wfratio{rn}`                    |
+   |                    | :optelemparam:`e0ratio{rn}` :optelemparam:`sm{rn}`                                           |
+   |                    | :optelemparam:`closure{rn}`                                                                  |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Parameters         | - material number                                                                            |
    |                    | - :param:`viscomat` material number for viscoelastic model                                   |
@@ -401,17 +421,27 @@ The model description and parameters are summarized in :numref:`latticedamagevis
    |                    | - :param:`e` Young's modulus of the equivalent lattice material                              |
    |                    | - :optparam:`a1` ratio of shear and normal modulus. Default is 1.                            |
    |                    | - :optparam:`a2` ratio of rotational and normal modulus. Default is 1.                       |
-   |                    | - :param:`e0` strain at tensile strength: :math:`f_{\rm t}/E`                                |
-   |                    | - :param:`coh` ratio of shear and tensile strength: :math:`f_{\rm q}/f_{\rm t}`              |
-   |                    | - :param:`ec` ratio of compressive and tensile strength: :math:`f_{\rm c}/f_{\rm t}`         |
+   |                    | - :optparam:`e0` strain at tensile strength: :math:`f_{\rm t}/E`. Either ``e0`` or ``ft``    |
+   |                    |   is given.                                                                                  |
+   |                    | - :optparam:`ft` tensile strength, from which ``e0`` is calculated.                          |
+   |                    | - :optparam:`coh` ratio of shear and tensile strength: :math:`f_{\rm q}/f_{\rm t}`.          |
+   |                    |   Default is 2.                                                                              |
+   |                    | - :optparam:`ec` ratio of compressive and tensile strength: :math:`f_{\rm c}/f_{\rm t}`.     |
+   |                    |   Default is 10.                                                                             |
    |                    | - :optparam:`stype` softening types: 1-linear, 2-bilinear and 3-exponential. Default is 1.   |
-   |                    | - :param:`wf` displacement threshold related to fracture energy used in all three softening  |
-   |                    |   types.                                                                                     |
-   |                    | - :optparam:`wf1` displacement threshold related to softening type 2. Default is wf1=0.15    |
-   |                    |   wf.                                                                                        |
-   |                    | - :optparam:`e01` strain threshold related to softening type 2. Default is wf1=0.15 wf       |
+   |                    | - :optparam:`wf` displacement threshold related to fracture energy used in all three         |
+   |                    |   softening types. Either ``wf`` or ``gf`` is given.                                         |
+   |                    | - :optparam:`gf` fracture energy, from which ``wf`` is calculated.                           |
+   |                    | - :optparam:`wfratio` crack opening at the kink of the bilinear softening (``stype`` 2)      |
+   |                    |   divided by ``wf``. Default is 0.15.                                                        |
+   |                    | - :optparam:`e0ratio` stress at the kink of the bilinear softening (``stype`` 2) divided by  |
+   |                    |   the tensile strength. Default is 0.3.                                                      |
+   |                    | - :optparam:`sm` crack spacing, which replaces the element length in the softening law and   |
+   |                    |   the crack width. By default, the element length is used.                                   |
    |                    | - :optparam:`bio` Biot's coefficient.                                                        |
    |                    | - :optparam:`btype` Type to consider how Biot's coefficient changes with crack opening.      |
+   |                    | - :optparam:`closure` effective compressive stress at which cracks are fully closed. If      |
+   |                    |   given, damage does not act on normal compression. Default is 0 (not used).                 |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Supported modes    | 2dlattice, 3dlattice                                                                         |
    +--------------------+----------------------------------------------------------------------------------------------+
@@ -487,7 +517,8 @@ The model description and parameters are summarized in :numref:`latticeplasticda
    |                    | :optelemparam:`angle2{rn}` :optelemparam:`flow{rn}` :optelemparam:`stype{rn}`                |
    |                    | :elemparam:`wf{rn}` :optelemparam:`ft1{rn}` :optelemparam:`wf1{rn}`                          |
    |                    | :optelemparam:`ahard{rn}` :optelemparam:`damage{in}` :optelemparam:`sub{in}`                 |
-   |                    | :optelemparam:`tol{rn}` :optelemparam:`iter{in}`                                             |
+   |                    | :optelemparam:`tol{rn}` :optelemparam:`iter{in}` :optelemparam:`closure{rn}`                 |
+   |                    | :optelemparam:`deldamage{rn}`                                                                |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Parameters         | - material number                                                                            |
    |                    | - :param:`viscomat` material number for viscoelastic material                                |
@@ -522,6 +553,11 @@ The model description and parameters are summarized in :numref:`latticeplasticda
    |                    |   is 1.e-6.                                                                                  |
    |                    | - :optparam:`iter` maximum number of iterations for the stress return of the plasticity      |
    |                    |   model. Default is 100.                                                                     |
+   |                    | - :optparam:`closure` effective compressive stress at which cracks are fully closed. If      |
+   |                    |   given, damage does not act on normal compression. Default is 0 (not used).                 |
+   |                    | - :optparam:`deldamage` damage above which an element is deleted if its plasticity return    |
+   |                    |   does not converge, e.g. 0.99 for parts which detach. Otherwise, the analysis stops.        |
+   |                    |   Default is 0 (elements are never deleted).                                                 |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Supported modes    | 3dlattice                                                                                    |
    +--------------------+----------------------------------------------------------------------------------------------+

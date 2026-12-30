@@ -33,6 +33,7 @@
  */
 
 #include "latticelinearelastic.h"
+#include "sm/Materials/RheoChainMaterials/rheoChM.h"
 #include "latticematstatus.h"
 #include "latticestructuralmaterial.h"
 #include "gausspoint.h"
@@ -412,5 +413,67 @@ LatticeLinearElastic :: give(int aProperty, GaussPoint *gp) const
     } else {
         return LatticeStructuralMaterial :: give(aProperty, gp);
     }
+}
+
+double
+LatticeLinearElastic::computeDamagedPart(double effectiveNormalStress) const
+{
+    const double s = effectiveNormalStress;
+    if ( this->closureStress == 0. || s >= 0. ) {
+        return s;
+    } else if ( s > -this->closureStress ) {
+        return s + 0.5 * s * s / this->closureStress;
+    } else {
+        return -0.5 * this->closureStress;
+    }
+}
+
+
+double
+LatticeLinearElastic::computeDDamagedPart(double effectiveNormalStress) const
+{
+    const double s = effectiveNormalStress;
+    if ( this->closureStress == 0. || s >= 0. ) {
+        return 1.;
+    } else if ( s > -this->closureStress ) {
+        return 1. + s / this->closureStress;
+    } else {
+        return 0.;
+    }
+}
+
+
+double
+LatticeLinearElastic::computeDamagedPartIntegral(double effectiveNormalStress) const
+{
+    const double s = effectiveNormalStress;
+    if ( this->closureStress == 0. || s >= 0. ) {
+        return 0.5 * s * s;
+    } else if ( s > -this->closureStress ) {
+        return 0.5 * s * s + s * s * s / ( 6. * this->closureStress );
+    } else {
+        return -0.5 * this->closureStress * s - this->closureStress * this->closureStress / 6.;
+    }
+}
+
+
+RheoChainMaterial *
+LatticeLinearElastic::giveViscoelasticMaterial(int number) const
+{
+    if ( number < 1 || number > domain->giveNumberOfMaterialModels() ) {
+        OOFEM_ERROR("viscomat %d of material %d does not exist", number, this->giveNumber() );
+    }
+
+    // materials are created in the order of the input file
+    Material *material = domain->giveMaterial(number);
+    if ( !material ) {
+        OOFEM_ERROR("viscoelastic material %d must be placed before material %d in the input file", number, this->giveNumber() );
+    }
+
+    auto rheoMat = dynamic_cast< RheoChainMaterial * >( material );
+    if ( !rheoMat ) {
+        OOFEM_ERROR("viscomat %d of material %d is not a viscoelastic material", number, this->giveNumber() );
+    }
+    return rheoMat;
 }
 }

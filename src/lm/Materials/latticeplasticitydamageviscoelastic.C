@@ -52,13 +52,10 @@ void
 LatticePlasticityDamageViscoelastic::initializeFrom(const std::shared_ptr<InputRecord> &ir)
 {
     LatticePlasticityDamage::initializeFrom(ir);
-    if ( this->closureStress > 0. ) {
-        OOFEM_ERROR("closure is not supported by the viscoelastic version of the model");
-    }
 
     IR_GIVE_FIELD(ir, viscoMat, _IFT_LatticePlasticityDamageViscoelastic_viscoMat); // number of slave material
 
-    RheoChainMaterial *rheoMat = static_cast< RheoChainMaterial * >( domain->giveMaterial(this->viscoMat) );
+    RheoChainMaterial *rheoMat = this->giveViscoelasticMaterial(this->viscoMat);
 
     // override elastic modulus by the one given by the compliance function
     timeFactor = 0.;
@@ -132,7 +129,9 @@ LatticePlasticityDamageViscoelastic::evaluatePlasticityDamage(FloatArrayF< 6 > &
     // damage strain and crack width depend on the rotations
     this->performDamageEvaluation(gp, strain, tStep);
 
+    const double normalStress = stress.at(1) - omega * this->computeDamagedPart( stress.at(1) );
     stress *= ( 1. - omega );
+    stress.at(1) = normalStress;
     return true;
 }
 
@@ -364,8 +363,18 @@ LatticePlasticityDamageViscoelastic::give3dLatticeStiffnessMatrix(MatResponseMod
     if ( rmode == ElasticStiffness ) {
         return answer;
     } else if ( ( rmode == SecantStiffness ) || ( rmode == TangentStiffness ) ) {
-        double omega = status->giveTempDeletionFlag() == 1 ? 0.99999 : min(status->giveTempDamage(), 0.99999);
-        return answer * ( 1. - omega );
+        const bool deleted = status->giveTempDeletionFlag() == 1;
+        double omega = deleted ? 0.99999 : min(status->giveTempDamage(), 0.99999);
+        const double elasticNormal = answer.at(1, 1);
+        answer *= ( 1. - omega );
+        if ( this->closureStress > 0. && !deleted ) {
+            // tangent of the closure law in series with the creep strain, for constant damage and plastic strain
+            const double effectiveStress = this->eNormalMean * ( status->giveTempReducedLatticeStrain().at(1) - status->giveTempPlasticLatticeStrain().at(1) );
+            const double reduction = 1. - omega * this->computeDDamagedPart(effectiveStress);
+            const double ratio = Eincr / this->eNormalMean;
+            answer.at(1, 1) = elasticNormal * reduction / ( ratio + ( 1. - ratio ) * reduction );
+        }
+        return answer;
     } else {
         OOFEM_ERROR("Unsupported stiffness mode\n");
         return answer;

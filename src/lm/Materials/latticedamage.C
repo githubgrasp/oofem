@@ -148,6 +148,12 @@ LatticeDamage :: initializeFrom(const std::shared_ptr<InputRecord> &ir)
 
     this->calDissFlag = 0;
     IR_GIVE_OPTIONAL_FIELD(ir, this->calDissFlag, _IFT_LatticeDamage_calDiss);
+
+    this->closureStress = 0.;
+    IR_GIVE_OPTIONAL_FIELD(ir, this->closureStress, _IFT_LatticeDamage_closure);
+    if ( this->closureStress < 0. ) {
+        OOFEM_ERROR("closure must not be negative");
+    }
 }
 
 
@@ -259,7 +265,12 @@ LatticeDamage :: give3dLatticeStiffnessMatrix(MatResponseMode mode, GaussPoint *
         auto status = static_cast< LatticeDamageStatus * >( this->giveStatus(gp) );
 
         double omega = min(status->giveTempDamage(), 0.99999);
-        return elastic * ( 1. - omega );
+        auto answer = elastic * ( 1. - omega );
+        if ( this->closureStress > 0. ) {
+            // tangent of the closure law, so that closed cracks have the elastic normal stiffness
+            answer.at(1, 1) = elastic.at(1, 1) * ( 1. - omega * this->computeDDamagedPart( elastic.at(1, 1) * status->giveTempReducedLatticeStrain().at(1) ) );
+        }
+        return answer;
     } else {
         OOFEM_ERROR("Unsupported stiffness mode\n");
         return elastic;
@@ -283,7 +294,11 @@ LatticeDamage :: give2dLatticeStiffnessMatrix(MatResponseMode mode, GaussPoint *
             omega = 0.99999;
         }
 
-        return elastic * ( 1. - omega );
+        auto answer = elastic * ( 1. - omega );
+        if ( this->closureStress > 0. ) {
+            answer.at(1, 1) = elastic.at(1, 1) * ( 1. - omega * this->computeDDamagedPart( elastic.at(1, 1) * status->giveTempReducedLatticeStrain().at(1) ) );
+        }
+        return answer;
     } else {
         OOFEM_ERROR("Unsupported stiffness mode\n");
         return elastic;
@@ -317,6 +332,10 @@ LatticeDamage :: giveLatticeStress3d(const FloatArrayF< 6 > &strain, GaussPoint 
     FloatArrayF< 6 >answer;
     for ( int i = 1; i <= 6; i++ ) { // only diagonal terms matter
         answer.at(i) = stiffnessMatrix.at(i, i) * reducedStrain.at(i) * ( 1. - omega );
+    }
+    if ( this->closureStress > 0. ) {
+        const double effectiveStress = stiffnessMatrix.at(1, 1) * reducedStrain.at(1);
+        answer.at(1) = effectiveStress - omega * this->computeDamagedPart(effectiveStress);
     }
 
     //Read in fluid pressures from structural element if this is not a slave problem
@@ -386,6 +405,10 @@ LatticeDamage :: performDamageEvaluation(GaussPoint *gp, FloatArrayF< 6 > &reduc
 
     //Create history variables for the damage strain
     FloatArrayF< 6 >tempDamageLatticeStrain = omega * reducedStrain;
+    if ( this->closureStress > 0. ) {
+        const double eNormal = this->give(eNormal_ID, gp) * this->eNormalMean;
+        tempDamageLatticeStrain.at(1) = omega * this->computeDamagedPart( eNormal * reducedStrain.at(1) ) / eNormal;
+    }
     status->letTempDamageLatticeStrainBe(tempDamageLatticeStrain);
 
     //Compute crack width; use the crack spacing sm as the band width when given.
@@ -472,108 +495,50 @@ LatticeDamage :: computeIntervals(double testDissipation, double referenceGf) co
 
 
 double
-LatticeDamage :: computeDeltaDissipation2d(double omega,
-                                           const FloatArrayF< 3 > &reducedStrain,
+LatticeDamage :: computeDeltaDissipation3d(double omega,
+                                           const FloatArrayF< 6 > &reducedStrain,
                                            GaussPoint *gp,
                                            TimeStep *tStep) const
 {
     auto status = static_cast< LatticeDamageStatus * >( this->giveStatus(gp) );
-    const double length = ( static_cast< LatticeStructuralElement * >( gp->giveElement() ) )->giveLength();
-    const double eNormal = this->give(eNormal_ID, gp) * this->eNormalMean;
-    const double eShear = this->alphaOne * eNormal;
-    const double eTorsion = this->alphaTwo * eNormal;
-    const FloatArrayF< 3 >tangent = { eNormal, eShear, eTorsion };
-
-    const auto reducedStrainOld = status->giveReducedLatticeStrain() [ { 0, 1, 5 } ];
     const double omegaOld = status->giveDamage();
-
-    auto oldIntermediateStrain = reducedStrainOld;
-    double oldIntermediateOmega = omegaOld;
-    double deltaOmega = ( omega - omegaOld );
-    auto testStrain = ( reducedStrain + reducedStrainOld ) * 0.5;
-    auto testStress = mult(tangent, testStrain);
-    double testDissipation = 0.5 * length * norm(testStress) * deltaOmega;
-
-    double referenceGf = computeReferenceGf(gp);
-    double intervals = computeIntervals(testDissipation, referenceGf);
-
-    double oldKappa = status->giveKappa();
-    if ( deltaOmega > 0 ) {
-        double tempDeltaDissipation = 0.;
-        for ( int k = 0; k < intervals; k++ ) {
-            auto intermediateStrain = reducedStrainOld + ( k + 1 ) / intervals * ( reducedStrain - reducedStrainOld );
-            double equivStrain = this->computeEquivalentStrain(assemble< 6 >(intermediateStrain, { 0, 1, 5 }), gp);
-            double f = equivStrain - oldKappa;
-            if ( f > 0 ) {
-                auto intermediateOmega = this->computeDamageParam(equivStrain, gp);
-                auto deltaOmega = ( intermediateOmega - oldIntermediateOmega );
-                auto midStrain = ( intermediateStrain + oldIntermediateStrain ) / 2.;
-                auto midStress = mult(tangent, midStrain);
-                auto deltaTempDeltaDissipation = 0.5 * length * norm(midStress) * deltaOmega;
-                oldKappa = equivStrain;
-                oldIntermediateOmega = intermediateOmega;
-                tempDeltaDissipation += deltaTempDeltaDissipation;
-            }
-
-            oldIntermediateStrain = intermediateStrain;
-        }
-        return max(tempDeltaDissipation, 2. * referenceGf);
-    } else {
+    if ( omega <= omegaOld ) {
         return 0.;
     }
-}
 
-
-double
-LatticeDamage :: computeDeltaDissipation3d(double omega,
-                                           const FloatArrayF< 6 > &reducedStrain,
-                                           GaussPoint *gp,
-                                           TimeStep *atTime) const
-{
-    auto status = static_cast< LatticeDamageStatus * >( this->giveStatus(gp) );
     const double length = ( static_cast< LatticeStructuralElement * >( gp->giveElement() ) )->giveLength();
-    const double eNormal = this->give(eNormal_ID, gp) * this->eNormalMean;
-    const double eShear = this->alphaOne * eNormal;
-    const double eTorsion = this->alphaTwo * eNormal;
-    const FloatArrayF< 6 >tangent = { eNormal, eShear, eShear, eTorsion, eTorsion, eTorsion };
+    const auto stiffness = diag( LatticeLinearElastic :: give3dLatticeStiffnessMatrix(ElasticStiffness, gp, tStep) );
+
+    // energy per area released by a unit increase of damage at constant strain
+    auto computeReleaseRate = [ & ](const FloatArrayF< 6 > &strain) {
+        double answer = this->computeDamagedPartIntegral( stiffness.at(1) * strain.at(1) ) / stiffness.at(1);
+        for ( int i = 2; i <= 6; i++ ) {
+            answer += 0.5 * stiffness.at(i) * strain.at(i) * strain.at(i);
+        }
+        return length * answer;
+    };
 
     const auto &reducedStrainOld = status->giveReducedLatticeStrain();
-    const double omegaOld = status->giveDamage();
+    const double testDissipation = computeReleaseRate( 0.5 * ( reducedStrain + reducedStrainOld ) ) * ( omega - omegaOld );
+    const int intervals = ( int ) ceil( computeIntervals( testDissipation, computeReferenceGf(gp) ) );
 
-    auto oldIntermediateStrain = reducedStrainOld;
-    double oldIntermediateOmega = omegaOld;
-    double deltaOmega = ( omega - omegaOld );
-    auto testStrain = ( reducedStrain + reducedStrainOld ) * 0.5;
-    auto testStress = mult(tangent, testStrain);
-    double testDissipation = 0.5 * length * norm(testStress) * deltaOmega;
-
-    double referenceGf = computeReferenceGf(gp);
-    double intervals = computeIntervals(testDissipation, referenceGf);
-
-    double oldKappa = status->giveKappa();
-    if ( deltaOmega > 0 ) {
-        double tempDeltaDissipation = 0.;
-        for ( int k = 0; k < intervals; k++ ) {
-            auto intermediateStrain = reducedStrainOld + ( k + 1 ) / intervals * ( reducedStrain - reducedStrainOld );
-            double equivStrain = this->computeEquivalentStrain(intermediateStrain, gp);
-            double f = equivStrain - oldKappa;
-            if ( f > 0 ) {
-                auto intermediateOmega = this->computeDamageParam(equivStrain, gp);
-                auto deltaOmega = ( intermediateOmega - oldIntermediateOmega );
-                auto midStrain = ( intermediateStrain + oldIntermediateStrain ) / 2.;
-                auto midStress = mult(tangent, midStrain);
-                auto deltaTempDeltaDissipation = 0.5 * length * norm(midStress) * deltaOmega;
-                oldKappa = equivStrain;
-                oldIntermediateOmega = intermediateOmega;
-                tempDeltaDissipation += deltaTempDeltaDissipation;
-            }
-
-            oldIntermediateStrain = intermediateStrain;
+    // integration over the damage along a straight strain path
+    double answer = 0.;
+    double kappa = status->giveKappa();
+    double intermediateOmegaOld = omegaOld;
+    auto intermediateStrainOld = reducedStrainOld;
+    for ( int k = 1; k <= intervals; k++ ) {
+        auto intermediateStrain = reducedStrainOld + ( double( k ) / intervals ) * ( reducedStrain - reducedStrainOld );
+        const double equivStrain = this->computeEquivalentStrain(intermediateStrain, gp);
+        if ( equivStrain > kappa ) {
+            const double intermediateOmega = this->computeDamageParam(equivStrain, gp);
+            answer += computeReleaseRate( 0.5 * ( intermediateStrain + intermediateStrainOld ) ) * ( intermediateOmega - intermediateOmegaOld );
+            kappa = equivStrain;
+            intermediateOmegaOld = intermediateOmega;
         }
-        return max(tempDeltaDissipation, 2. * referenceGf);
-    } else {
-        return 0.;
+        intermediateStrainOld = intermediateStrain;
     }
+    return answer;
 }
 
 

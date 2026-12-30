@@ -52,9 +52,13 @@ LatticeViscoelastic::initializeFrom(const std::shared_ptr<InputRecord> &ir)
 {
     LatticeLinearElastic::initializeFrom(ir);
 
+    if ( this->tCrit != 0. ) {
+        OOFEM_ERROR("tcrit is not supported, because the viscoelastic material does not depend on tcrit");
+    }
+
     IR_GIVE_FIELD(ir, viscoMat, _IFT_LatticeViscoelastic_viscoMat); // number of slave material
 
-    RheoChainMaterial *rheoMat = static_cast< RheoChainMaterial * >( domain->giveMaterial(this->viscoMat) );
+    RheoChainMaterial *rheoMat = this->giveViscoelasticMaterial(this->viscoMat);
 
     // fix to work at arbitrary time units!
     double E28 = 1. / rheoMat->computeCreepFunction(28.01, 28., NULL, NULL); // modulus of elasticity evaluated at 28 days, duration of loading 15 min

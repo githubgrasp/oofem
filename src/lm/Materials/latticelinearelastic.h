@@ -160,6 +160,21 @@ protected:
     /// implementation returns the constant `biotCoefficient`; LatticeDamage
     /// overrides it for the damage-evolving form (`btype 1`).
     virtual double computeBiot(double omega, double kappa, double le) const { return biotCoefficient; }
+
+    /// Effective compressive stress at which a crack is fully closed. If zero, damage reduces the normal stress in compression as in tension.
+    double closureStress = 0.;
+
+    /// Part of the effective normal stress which is reduced by damage: stress = effectiveStress - omega * (this part)
+    double computeDamagedPart(double effectiveNormalStress) const;
+
+    /// Derivative of the damaged part with respect to the effective normal stress: 1 for open and 0 for closed cracks
+    double computeDDamagedPart(double effectiveNormalStress) const;
+
+    /// Integral of the damaged part over the effective normal stress, which gives the damage energy release rate
+    double computeDamagedPartIntegral(double effectiveNormalStress) const;
+
+    /// Returns the viscoelastic material with the given number. Error if it is not defined before this material.
+    RheoChainMaterial *giveViscoelasticMaterial(int number) const;
 };
 } // end namespace oofem
 

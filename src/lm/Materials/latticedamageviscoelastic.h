@@ -126,7 +126,6 @@ public:
     /// Creates the status of the viscoelastic slave point if it does not exist yet.
     void initSlaveViscoStatus(GaussPoint *gp) const;
 
-    RheoChainMaterial *giveViscoelasticMaterial();
 
 protected:
 
