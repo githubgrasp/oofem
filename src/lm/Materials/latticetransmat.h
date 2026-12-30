@@ -168,7 +168,14 @@ public:
     double computeConductivity(double suction, GaussPoint *gp, TimeStep *tStep) const;
 
     /**
-     * Computes the capacity.
+     * Computes the volumetric water content.
+     * @param suction Capillary stress
+     */
+    double computeWaterContent(double suction) const;
+
+    /**
+     * Computes the capacity. For the van Genuchten law, it is the change of water content divided by the
+     * change of suction since the last converged step, so that mass is conserved for large steps.
      * @param suction Capillary stress
      * @param gp Integration point.
      */

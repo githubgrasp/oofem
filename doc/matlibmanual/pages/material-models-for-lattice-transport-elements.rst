@@ -88,6 +88,12 @@ The capacity :math:`c` is defined as
 
 where :math:`\theta` is the volumetric water content (:math:`\theta=\frac{V_{w}}{V_{T}}` with :math:`V_{w}` the volume of water, and :math:`V_{T}` the total volume) which is calculated by a modified version of van Genuchten’s retention model. Note that the presence of a crack in an element does not influence the capacity in the present model.
 
+In the numerical implementation of the van Genuchten model, the capacity is the change of the water content over the time step divided by the change of the capillary pressure, so that mass is conserved also for large time steps:
+
+.. math::
+
+   c = \rho\frac{\theta\left(P_{c}^{n}\right)-\theta\left(P_{c}^{n+1}\right)}{P_{c}^{n+1}-P_{c}^{n}}
+
 The volumetric water content is 
 
 .. math::

@@ -1,0 +1,32 @@
+latticetransmatstorage.out
+Mass conservation of lattice transport material for large steps
+#Chain of four elements, humidity at node 1 changed from 0.98 to 0.6 (suction 2.7332 to 69.11 MPa) in one step, and back in the next.
+#Reference: independent solution of the same equations, in which the storage term is the change of water content.
+#The density multiplies all terms and does not affect the suction. It is set to 1, so that the solver checks the relative error.
+TransientTransport nsteps 2 deltat 3000. rtolf 1.e-8 maxiter 200 manrmsteps 1 lumped alpha 1. contextOutputStep 100 nmodules 1
+errorcheck
+domain 2dMassLatticeTransport
+OutputManager tstep_all dofman_all element_all
+ndofman 5 nelem 4 ncrosssect 1 nmat 1 nbc 1 nic 1 nltf 1 nset 2
+node 1 coords 2 0. 0.
+node 2 coords 2 0. 5.
+node 3 coords 2 0. 10.
+node 4 coords 2 0. 15.
+node 5 coords 2 0. 20.
+latticemt2d 1 nodes 2 1 2 dim 1 thick 1.e3 width 1.e3 gpCoords 2 0. 2.5
+latticemt2d 2 nodes 2 2 3 dim 1 thick 1.e3 width 1.e3 gpCoords 2 0. 7.5
+latticemt2d 3 nodes 2 3 4 dim 1 thick 1.e3 width 1.e3 gpCoords 2 0. 12.5
+latticemt2d 4 nodes 2 4 5 dim 1 thick 1.e3 width 1.e3 gpCoords 2 0. 17.5
+simpletransportcs 1 set 1 mat 1
+latticetransmat 1 d 1. k 1.e-13 vis 1.e-9 thetas 0.0924 thetar 0. contype 1 m 0.4396 a 18.6237
+BoundaryCondition 1 loadTimeFunction 1 dofs 1 11 values 1 1. set 2
+InitialCondition 1 conditions 1 u 2.7332 valtype 1 dofs 1 11 set 1
+PiecewiseLinFunction 1 nPoints 3 t 3 0. 3000. 6000. f(t) 3 2.7332 69.11 2.7332
+Set 1 elementranges {(1 4)}
+Set 2 nodes 1 1
+#%BEGIN_CHECK% tolerance 1.e-6
+#NODE tStep 1 number 2 dof 11 unknown d value 5.110204112e+00
+#NODE tStep 1 number 5 dof 11 unknown d value 3.992015406e+00
+#NODE tStep 2 number 2 dof 11 unknown d value 3.273964918e+00
+#NODE tStep 2 number 5 dof 11 unknown d value 3.654455985e+00
+#%END_CHECK%

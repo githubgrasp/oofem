@@ -247,6 +247,16 @@ LatticeTransportMaterial :: computeConductivity(double suction,
 
 
 double
+LatticeTransportMaterial :: computeWaterContent(double suction) const
+{
+    if ( conType == 0 || suction < this->suctionAirEntry ) {
+        return this->thetaS;
+    }
+    return this->thetaR + ( this->thetaM - this->thetaR ) * pow(1. + pow(suction / this->paramA, 1. / ( 1. - this->paramM ) ), -this->paramM);
+}
+
+
+double
 LatticeTransportMaterial :: computeCapacity(double suction, GaussPoint *gp) const
 {
     double cap = 0.;
@@ -256,7 +266,13 @@ LatticeTransportMaterial :: computeCapacity(double suction, GaussPoint *gp) cons
     if ( conType == 0 ) {
         cap = this->capacity;
     } else {
-        if ( suction < this->suctionAirEntry ) {
+        // Average slope of the retention curve over the step, so that capacity times suction increment is
+        // equal to the change of water content (mass conservation). For small increments the slope is used.
+        auto status = static_cast< LatticeTransportMaterialStatus * >( this->giveStatus(gp) );
+        const double oldSuction = status->giveField();
+        if ( fabs(suction - oldSuction) > 1.e-6 * this->paramA ) {
+            cap = ( this->computeWaterContent(oldSuction) - this->computeWaterContent(suction) ) / ( suction - oldSuction );
+        } else if ( suction < this->suctionAirEntry ) {
             cap = 0.;
         } else {
             double partOne = this->paramM / ( this->paramA * ( 1. - this->paramM ) );
