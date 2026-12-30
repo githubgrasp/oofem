@@ -581,9 +581,9 @@ RheoChainMaterial :: initializeFrom(const std::shared_ptr<InputRecord> &ir)
         lattice = true;
         this->alphaOne = 1.;
         this->alphaTwo = 1.;
-        this->alphaThree = 1.;
         IR_GIVE_OPTIONAL_FIELD(ir, alphaOne, _IFT_RheoChainMaterial_alphaOne);
         IR_GIVE_OPTIONAL_FIELD(ir, alphaTwo, _IFT_RheoChainMaterial_alphaTwo);
+        this->alphaThree = this->alphaTwo; // same default as in the lattice materials
         IR_GIVE_OPTIONAL_FIELD(ir, alphaThree, _IFT_RheoChainMaterial_alphaThree);
     } else {
         lattice = false;
