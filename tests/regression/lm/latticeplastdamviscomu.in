@@ -1,0 +1,33 @@
+latticeplastdamviscomu.out
+Permanent crack opening (mu) of the plasticity-damage model with creep and closure: opened, closed, compressed, held for 211 days and reopened. Two elements in series. MPS model with basic creep only.
+nonlinearstatic nsteps 44 rtolv 1.e-9 MaxIter 500 controllmode 1 stiffMode 1 manrmsteps 1 updateelasticstiffnessflag deltatfunction 3 nmodules 1
+errorcheck
+domain 2dlattice
+OutputManager tstep_all dofman_all element_all
+ndofman 3 nelem 2 ncrosssect 2 nmat 3 nbc 3 nic 0 nltf 3 nset 3
+node 1 coords 3 0. 0. 0.
+node 2 coords 3 100. 0. 0.
+node 3 coords 3 200. 0. 0.
+Lattice2D 1 nodes 2 1 2 crossSect 1 mat 2 gpCoords 2 50. 0. width 100. thick 100.
+Lattice2D 2 nodes 2 2 3 crossSect 2 mat 3 gpCoords 2 150. 0. width 100. thick 100.
+latticecs 1 material 2
+latticecs 2 material 3
+mps 1 d 0. lattice a1 1. a2 1. talpha 0. referencetemperature 296. mode 0 fc 30. cc 350. w/c 0.5 a/c 6. stiffnessfactor 1.e6 timefactor 1. lambda0 1. begoftimeofinterest 1.e-6 endoftimeofinterest 1000. relMatAge 28. CoupledAnalysisType 0
+latticeplasticitydamageviscoelastic 2 d 0. talpha 0. viscomat 1 e 20.e3 a1 1. a2 1. ft 3. fc 300. angle1 0.5 angle2 0.5 flow 0.25 wf 50.e-3 ahard 1.e-3 mu 0.3 iter 100 tol 1.e-10 timefactor 1. closure 3.
+latticeplasticitydamageviscoelastic 3 d 0. talpha 0. viscomat 1 e 20.e3 a1 1. a2 1. ft 6. fc 300. angle1 0.5 angle2 0.5 flow 0.25 wf 50.e-3 ahard 1.e-3 mu 0.3 iter 100 tol 1.e-10 timefactor 1. closure 3.
+BoundaryCondition 1 loadTimeFunction 1 dofs 2 2 6 values 2 0. 0. set 1
+BoundaryCondition 2 loadTimeFunction 1 dofs 1 1 values 1 0. set 2
+BoundaryCondition 3 loadTimeFunction 2 dofs 1 1 values 1 1. set 3
+ConstantFunction 1 f(t) 1.
+PiecewiseLinFunction 2 nPoints 44 t 44 0 0.001 0.002 0.003 0.004 0.005 0.006 0.007 0.008 0.009 0.01 0.011 0.012 0.013 0.014 0.015 0.016 0.017 0.018 0.019 0.02 0.021 0.022 0.023 0.033 0.133 1.133 11.133 111.133 211.133 211.134 211.135 211.136 211.137 211.138 211.139 211.14 211.141 211.142 211.143 211.144 211.145 211.146 211.147 f(t) 44 0.003 0.006 0.009 0.012 0.015 0.018 0.021 0.024 0.027 0.03 0.02625 0.0225 0.01875 0.015 0.01125 0.0075 0.00375 0 -0.01666666667 -0.03333333333 -0.05 -0.06666666667 -0.08333333333 -0.1 -0.1 -0.1 -0.1 -0.1 -0.1 -0.1 -0.08928571429 -0.07857142857 -0.06785714286 -0.05714285714 -0.04642857143 -0.03571428571 -0.025 -0.01428571429 -0.003571428571 0.007142857143 0.01785714286 0.02857142857 0.03928571429 0.05
+PiecewiseLinFunction 3 nPoints 44 t 44 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 f(t) 44 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.01 0.1 1 10 100 100 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001 0.001
+Set 1 nodes 3 1 2 3
+Set 2 nodes 1 1
+Set 3 nodes 1 3
+# Tension: the values agree with stress = ft * exp( -le * kappaDOne / ( mu * wf ) ). Step 10 is the same as without mu (latticeplastdamviscoclosure.in),
+# because mu does not change the softening curve. The value in compression (step 24) is the result of this model.
+#%BEGIN_CHECK%
+#ELEMENT tStep 10 number 1 gp 1 keyword 139 component 1 value 2.40694291e+00 tolerance 1.e-5
+#ELEMENT tStep 24 number 1 gp 1 keyword 139 component 1 value -1.33742297e+01 tolerance 1.e-5
+#ELEMENT tStep 44 number 1 gp 1 keyword 139 component 1 value 3.49757023e-01 tolerance 1.e-5
+#%END_CHECK%

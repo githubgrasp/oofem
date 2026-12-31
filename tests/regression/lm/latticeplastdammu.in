@@ -1,0 +1,31 @@
+latticeplastdammu.out
+Permanent crack opening with mu 0.5 for element lengths of 2 and 10 mm: opened and partly unloaded. Element 3 compacted, then opened.
+NonLinearStatic nsteps 27 rtolv 1.e-8 stiffMode 1 maxiter 500 manrmsteps 1 controllmode 1 nmodules 1
+errorcheck
+domain 2dLattice
+OutputManager tstep_all dofman_all element_all
+ndofman 6 nelem 3 ncrosssect 1 nmat 1 nbc 3 nic 0 nltf 3 nset 0
+node 1 coords 2 0. 0. bc 3 1 1 1
+node 2 coords 2 0.002 0. bc 3 2 1 1
+node 3 coords 2 0. 0.01 bc 3 1 1 1
+node 4 coords 2 0.01 0.01 bc 3 2 1 1
+node 5 coords 2 0. 0.02 bc 3 1 1 1
+node 6 coords 2 0.002 0.02 bc 3 3 1 1
+lattice2D 1 nodes 2 1 2 crossSect 1 mat 1 gpCoords 2 0.001 0. width 0.002 thick 0.02
+lattice2D 2 nodes 2 3 4 crossSect 1 mat 1 gpCoords 2 0.005 0.01 width 0.002 thick 0.02
+lattice2D 3 nodes 2 5 6 crossSect 1 mat 1 gpCoords 2 0.001 0.02 width 0.002 thick 0.02
+latticecs 1 material 1
+latticeplastdam 1 d 0. talpha 0. e 40.e9 a1 0.3 a2 1. ft 3.e6 fc 30.e6 angle1 0.5 angle2 0.5 flow 0.25 wf 30.e-6 ahard 5.e-3 mu 0.5 iter 100 tol 1.e-10 closure 3.e6
+BoundaryCondition 1 loadTimeFunction 1 prescribedvalue 0.
+BoundaryCondition 2 loadTimeFunction 2 prescribedvalue 1.
+BoundaryCondition 3 loadTimeFunction 3 prescribedvalue 1.
+ConstantFunction 1 f(t) 1.
+PiecewiseLinFunction 2 nPoints 3 t 3 0. 20. 26. f(t) 3 0. 20.e-6 14.e-6
+PiecewiseLinFunction 3 nPoints 3 t 3 0. 10. 26. f(t) 3 0. -10.e-6 22.e-6
+# Elements 1 and 2: the values follow from stress = ft * exp( -w / wf ) with the crack opening w, and unloading to mu * w at zero stress.
+#%BEGIN_CHECK%
+#ELEMENT tStep 21 number 1 gp 1 keyword 139 component 1 value 1.54422061e+06 tolerance 1.e1
+#ELEMENT tStep 27 number 1 gp 1 keyword 139 component 1 value 6.21251414e+05 tolerance 1.e1
+#ELEMENT tStep 21 number 2 gp 1 keyword 139 component 1 value 1.56041068e+06 tolerance 1.e1
+#ELEMENT tStep 27 number 2 gp 1 keyword 139 component 1 value 6.42076504e+05 tolerance 1.e1
+#%END_CHECK%

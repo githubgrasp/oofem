@@ -122,6 +122,15 @@ LatticePlasticityDamage::initializeFrom(const std::shared_ptr<InputRecord> &ir)
     this->aHard = 0.1;
     IR_GIVE_OPTIONAL_FIELD(ir, aHard, _IFT_LatticePlasticityDamage_ahard);
 
+    this->mu = 0.;
+    IR_GIVE_OPTIONAL_FIELD(ir, mu, _IFT_LatticePlasticityDamage_mu);
+    if ( this->mu < 0. || this->mu >= 1. ) {
+        OOFEM_ERROR("mu must be in the range from 0 to 1");
+    }
+    if ( this->mu > 0. && ( this->softeningType != 0 || this->ft <= 0. ) ) {
+        OOFEM_ERROR("mu requires exponential softening (stype 0) and ft > 0");
+    }
+
     this->damageFlag = 1;
     IR_GIVE_OPTIONAL_FIELD(ir, damageFlag, _IFT_LatticePlasticityDamage_damage);
 
@@ -229,7 +238,7 @@ LatticePlasticityDamage::computeYieldValue(const FloatArrayF < 3 > & stress,
     double fcLocal =  giveCompressiveStrength(gp, tStep);
 
     double yieldValue = 0;
-    double hardening = computeHardening(kappa, gp);
+    double hardening = computeHardening(kappa, surface, gp, tStep);
     double shearNorm = norm(stress [ { 1, 2 } ]);
 
     if ( surface == 0 ) { //main ellipse
@@ -247,14 +256,61 @@ LatticePlasticityDamage::computeYieldValue(const FloatArrayF < 3 > & stress,
 }
 
 double
-LatticePlasticityDamage::computeHardening(const double kappa, GaussPoint *gp) const
+LatticePlasticityDamage::computeOpeningHardening(const double kappaOpen, GaussPoint *gp, TimeStep *tStep) const
 {
+    if ( this->mu == 0. ) {
+        return exp(kappaOpen / this->aHard);
+    }
+
+    // With this law, the plastic part of the crack opening is mu times the crack opening for any element length
+    const double le = static_cast < LatticeStructuralElement * > ( gp->giveElement() )->giveLength();
+    const double e0 = this->giveTensileStrength(gp, tStep) / this->eNormalMean;
+    return exp( -le * kappaOpen / ( this->mu * this->wf ) ) + ( 1. - this->mu ) / this->mu * kappaOpen / e0;
+}
+
+double
+LatticePlasticityDamage::computeDOpeningHardeningDKappa(const double kappaOpen, GaussPoint *gp, TimeStep *tStep) const
+{
+    if ( this->mu == 0. ) {
+        return 1. / this->aHard * exp(kappaOpen / this->aHard);
+    }
+
+    const double le = static_cast < LatticeStructuralElement * > ( gp->giveElement() )->giveLength();
+    const double e0 = this->giveTensileStrength(gp, tStep) / this->eNormalMean;
+    const double softeningRate = le / ( this->mu * this->wf );
+    const double hardeningRate = ( 1. - this->mu ) / this->mu / e0;
+    if ( hardeningRate <= softeningRate ) {
+        OOFEM_ERROR("no hardening due to crack opening in element %d: reduce mu or the element length", gp->giveElement()->giveGlobalNumber() );
+    }
+    return hardeningRate - softeningRate * exp(-softeningRate * kappaOpen);
+}
+
+double
+LatticePlasticityDamage::computeHardening(const double kappa, const int surface, GaussPoint *gp, TimeStep *tStep) const
+{
+    if ( this->mu > 0. ) {
+        auto status = static_cast < LatticePlasticityDamageStatus * > ( this->giveStatus(gp) );
+        const double kappaOpen = status->giveTempKappaOpen() + ( surface == 0 ? kappa - status->giveTempKappaP() : 0. );
+        return this->computeOpeningHardening(kappaOpen, gp, tStep) * exp( ( kappa - kappaOpen ) / this->aHard );
+    }
+
     return exp(kappa / this->aHard);
 }
 
 double
-LatticePlasticityDamage::computeDHardeningDKappa(const double kappa, GaussPoint *gp) const
+LatticePlasticityDamage::computeDHardeningDKappa(const double kappa, const int surface, GaussPoint *gp, TimeStep *tStep) const
 {
+    if ( this->mu > 0. ) {
+        auto status = static_cast < LatticePlasticityDamageStatus * > ( this->giveStatus(gp) );
+        const double kappaOpen = status->giveTempKappaOpen() + ( surface == 0 ? kappa - status->giveTempKappaP() : 0. );
+        const double compactionHardening = exp( ( kappa - kappaOpen ) / this->aHard );
+        if ( surface == 0 ) {
+            return this->computeDOpeningHardeningDKappa(kappaOpen, gp, tStep) * compactionHardening;
+        } else {
+            return this->computeOpeningHardening(kappaOpen, gp, tStep) * compactionHardening / this->aHard;
+        }
+    }
+
     return 1. / this->aHard * exp(kappa / this->aHard);
 }
 
@@ -274,8 +330,8 @@ LatticePlasticityDamage::computeFVector(const FloatArrayF < 3 > & stress,
     double ftLocal =  giveTensileStrength(gp, tStep);
     double fcLocal =  giveCompressiveStrength(gp, tStep);
 
-    double hardening = computeHardening(kappa, gp);
-    double dHardeningDKappa = computeDHardeningDKappa(kappa, gp);
+    double hardening = computeHardening(kappa, surface, gp, tStep);
+    double dHardeningDKappa = computeDHardeningDKappa(kappa, surface, gp, tStep);
     double shearNorm = norm(stress [ { 1, 2 } ]);
 
     FloatArrayF < 3 > f;
@@ -306,7 +362,7 @@ LatticePlasticityDamage::computeMVector(const FloatArrayF < 3 > & stress,
     double ftLocal =  giveTensileStrength(gp, tStep);
     double fcLocal =  giveCompressiveStrength(gp, tStep);
 
-    double hardening = computeHardening(kappa, gp);
+    double hardening = computeHardening(kappa, surface, gp, tStep);
     double shearNorm = norm(stress [ { 1, 2 } ]);
 
     // The potential has the same centre as the yield surface, so that the flow is pure shear where the two
@@ -332,7 +388,7 @@ LatticePlasticityDamage::computeDMMatrix(const FloatArrayF < 3 > & stress, const
     double ftLocal =  giveTensileStrength(gp, tStep);
     double fcLocal =  giveCompressiveStrength(gp, tStep);
 
-    double dHardeningDKappa = computeDHardeningDKappa(kappa, gp);
+    double dHardeningDKappa = computeDHardeningDKappa(kappa, surface, gp, tStep);
 
     FloatMatrixF < 3, 3 > dm;
     if ( surface == 0 ) { //main ellipse
@@ -386,7 +442,8 @@ LatticePlasticityDamage::checkTransition(const FloatArrayF < 3 > & sigma, const 
     double ftLocal =  giveTensileStrength(gp, tStep);
     double fcLocal =  giveCompressiveStrength(gp, tStep);
 
-    double hardening = computeHardening(tempKappa, gp);
+    // tempKappa is always the value of the last converged subincrement, so that the surface does not matter
+    double hardening = computeHardening(tempKappa, 0, gp, tStep);
     double transition = -( fcLocal - this->frictionAngleOne * this->frictionAngleTwo * ftLocal ) / ( 1. + this->frictionAngleOne * this->frictionAngleTwo ) * hardening;
 
     if ( sigma.at(1) >= transition ) {//main ellipse
@@ -417,6 +474,7 @@ LatticePlasticityDamage::performPlasticityReturn(GaussPoint * gp,
     //Get kappa from the status
     double tempKappa = status->giveKappaP();
     status->setTempKappaP(tempKappa);
+    status->setTempKappaOpen( status->giveKappaOpen() );
 
     //Subset of reduced strain.
     //Rotational components are not used for plasticity return
@@ -487,6 +545,9 @@ LatticePlasticityDamage::performPlasticityReturn(GaussPoint * gp,
                 tempPlasticStrain.at(3) = tempStrain.at(3) - stress.at(3) / ( this->alphaOne * eNormalMean );
 
                 status->letTempPlasticLatticeStrainBe( assemble < 6 > ( tempPlasticStrain, { 0, 1, 2 } ) );
+                if ( surface == 0 ) {
+                    status->setTempKappaOpen( status->giveTempKappaOpen() + tempKappa - status->giveTempKappaP() );
+                }
                 status->setTempKappaP(tempKappa);
 
                 subIncrementFlag = 0;
@@ -496,6 +557,9 @@ LatticePlasticityDamage::performPlasticityReturn(GaussPoint * gp,
                 tempStrain = strain;
                 subIncrementCounter = 0;
             } else {//Converged
+                if ( surface == 0 ) {
+                    status->setTempKappaOpen( status->giveTempKappaOpen() + tempKappa - status->giveTempKappaP() );
+                }
                 status->setTempKappaP(tempKappa);
             }
         }
@@ -797,8 +861,6 @@ LatticePlasticityDamage::performDamageEvaluation(GaussPoint *gp, FloatArrayF < 6
     double tempKappaP = status->giveTempKappaP();
     double kappaP = status->giveKappaP();
     double deltaKappaP = tempKappaP - kappaP;
-    double hardening = computeHardening(tempKappaP, gp);
-
     double strength = ( fcLocal - this->frictionAngleOne * this->frictionAngleTwo * ftLocal ) / ( 1 + this->frictionAngleOne * this->frictionAngleTwo );
 
     if ( deltaKappaP <= 0. ) { //unloading or reloading
@@ -819,6 +881,9 @@ LatticePlasticityDamage::performDamageEvaluation(GaussPoint *gp, FloatArrayF < 6
         } else {
             tempKappaDOne += deltaPlasticStrain.at(1);
 
+            // Only the hardening due to crack opening drives damage. With the hardening due to compaction (kappaP), damage
+            // would jump to a finite value at the first opening after compaction.
+            const double hardening = computeOpeningHardening(tempKappaDOne, gp, tStep);
             if ( ftLocal == 0 ) {
                 tempKappaDTwo = hardening * strength / this->eNormalMean;
             } else {
@@ -826,7 +891,12 @@ LatticePlasticityDamage::performDamageEvaluation(GaussPoint *gp, FloatArrayF < 6
             }
 
             // evaluate damage parameter
-            omega = this->computeDamageParam(tempKappaDOne, tempKappaDTwo, gp, tStep);
+            if ( this->mu > 0. ) {
+                // the hardening law gives the solution of the softening law directly
+                omega = min(max(1. - exp( -le * tempKappaDOne / ( this->mu * this->wf ) ) / hardening, 0.), 1.);
+            } else {
+                omega = this->computeDamageParam(tempKappaDOne, tempKappaDTwo, gp, tStep);
+            }
 
             //threshold for crack patterns
             if ( ( tempKappaDOne + omega * tempKappaDTwo ) * le > 0. ) {
@@ -1035,6 +1105,7 @@ LatticePlasticityDamageStatus::initTempStatus()
 {
     LatticeMaterialStatus::initTempStatus();
     this->tempKappaP = this->kappaP;
+    this->tempKappaOpen = this->kappaOpen;
     this->tempKappaDOne = this->kappaDOne;
     this->tempKappaDTwo = this->kappaDTwo;
     this->tempDamage = this->damage;
@@ -1077,6 +1148,7 @@ LatticePlasticityDamageStatus::updateYourself(TimeStep *atTime)
     }
     LatticeMaterialStatus::updateYourself(atTime);
     this->kappaP = this->tempKappaP;
+    this->kappaOpen = this->tempKappaOpen;
     this->kappaDOne = this->tempKappaDOne;
     this->kappaDTwo = this->tempKappaDTwo;
     this->damage = this->tempDamage;
@@ -1105,6 +1177,9 @@ LatticePlasticityDamageStatus::saveContext(DataStream &stream, ContextMode mode)
     LatticeMaterialStatus::saveContext(stream, mode);
 
     if ( !stream.write(& kappaP, 1) ) {
+        THROW_CIOERR(CIO_IOERR);
+    }
+    if ( !stream.write(& kappaOpen, 1) ) {
         THROW_CIOERR(CIO_IOERR);
     }
     if ( !stream.write(& kappaDOne, 1) ) {
@@ -1158,6 +1233,9 @@ LatticePlasticityDamageStatus::restoreContext(DataStream &stream, ContextMode mo
     LatticeMaterialStatus::restoreContext(stream, mode);
 
     if ( !stream.read(& kappaP, 1) ) {
+        THROW_CIOERR(CIO_IOERR);
+    }
+    if ( !stream.read(& kappaOpen, 1) ) {
         THROW_CIOERR(CIO_IOERR);
     }
     if ( !stream.read(& kappaDOne, 1) ) {

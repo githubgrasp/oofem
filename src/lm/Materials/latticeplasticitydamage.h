@@ -54,6 +54,7 @@
 #define _IFT_LatticePlasticityDamage_ft1 "ft1"
 #define _IFT_LatticePlasticityDamage_wf1 "wf1"
 #define _IFT_LatticePlasticityDamage_ahard "ahard"
+#define _IFT_LatticePlasticityDamage_mu "mu"
 #define _IFT_LatticePlasticityDamage_damage "damage"
 #define _IFT_LatticePlasticityDamage_closure "closure"
 #define _IFT_LatticePlasticityDamage_deldamage "deldamage"
@@ -71,6 +72,10 @@ protected:
     double kappaP = 0.;
 
     double tempKappaP = 0.;
+
+    /// Part of kappaP due to crack opening (main ellipse). The rest is due to compaction (cap).
+    double kappaOpen = 0.;
+    double tempKappaOpen = 0.;
 
     double kappaDOne = 0., kappaDTwo = 0.;//, kappaDThree;
 
@@ -130,6 +135,10 @@ public:
 
     double giveTempKappaP() const { return tempKappaP; }
 
+    double giveKappaOpen() const { return kappaOpen; }
+
+    double giveTempKappaOpen() const { return tempKappaOpen; }
+
     double giveKappaDOne() const { return kappaDOne; }
     double giveKappaDTwo() const { return kappaDTwo; }
 
@@ -137,6 +146,8 @@ public:
     double giveTempKappaDTwo() const { return tempKappaDTwo; }
 
     void   setTempKappaP(double newKappa) { tempKappaP = newKappa; }
+
+    void   setTempKappaOpen(double newKappa) { tempKappaOpen = newKappa; }
 
     void   setTempKappaDOne(double newKappa) { tempKappaDOne = newKappa; }
 
@@ -236,6 +247,13 @@ protected:
 
     ///hardening parameter
     double aHard = 0.;
+
+    /**
+     * Permanent share of the crack opening after unloading to zero stress. If given, the hardening due to crack opening
+     * depends on the element length, so that this share does not, and aHard is used for compaction only.
+     * If zero, aHard is used for both.
+     */
+    double mu = 0.;
 
     /// yield tolerance
     double yieldTol = 0.;
@@ -338,12 +356,22 @@ public:
                              GaussPoint *gp,
                              TimeStep *tStep) const;
 
+    /// The increase of kappa since the last converged subincrement is assigned to opening (surface 0) or compaction (surface 1)
     double computeHardening(const double kappa,
-                            GaussPoint *gp) const;
-
+                            const int surface,
+                            GaussPoint *gp,
+                            TimeStep *tStep) const;
 
     double computeDHardeningDKappa(const double kappa,
-                                   GaussPoint *gp) const;
+                                   const int surface,
+                                   GaussPoint *gp,
+                                   TimeStep *tStep) const;
+
+    /// Hardening due to crack opening only
+    double computeOpeningHardening(const double kappaOpen, GaussPoint *gp, TimeStep *tStep) const;
+
+    double computeDOpeningHardeningDKappa(const double kappaOpen, GaussPoint *gp, TimeStep *tStep) const;
+
     double computeDDHardeningDDKappa(const double kappa,
                                      GaussPoint *gp) const;
 

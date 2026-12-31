@@ -220,6 +220,20 @@ The resulting yield function :math:`f` is
 
 Here parameters :math:`\alpha` and :math:`\beta` are the slopes, and :math:`f_{\rm c}` and :math:`f_{\rm t}` are the strength parameters shown in Figure ``plastdamyieldfig``. The hardening function :math:`q` controls the shape of the yield function.
 
+By default, the hardening function is :math:`q = \exp\left(\kappa_{\rm p}/A_{\rm h}\right)`, where :math:`A_{\rm h}` is the parameter :param:`ahard`. The share of the crack opening which remains after unloading then depends on the element length :math:`h`. If the parameter :param:`mu` (:math:`\mu`) is given, the hardening variable :math:`\kappa_{\rm p}` is split into a part :math:`\kappa_{\rm o}` due to crack opening (main ellipse) and a part :math:`\kappa_{\rm c}` due to compaction (cap), and the hardening function is
+
+.. math::
+
+   q = \left[ \exp\left(-\dfrac{h \kappa_{\rm o}}{\mu w_{\rm f}}\right) + \dfrac{1-\mu}{\mu} \dfrac{E \kappa_{\rm o}}{f_{\rm t}} \right] \exp\left(\dfrac{\kappa_{\rm c}}{A_{\rm h}}\right)
+
+In tension, the crack opening :math:`w_{\rm c}` after unloading to zero stress is then :math:`\mu w_{\rm c}` for any element length, and the softening curve :math:`f_{\rm t} \exp\left(-w_{\rm c}/w_{\rm f}\right)` does not change. The element length must be smaller than :math:`\left(1-\mu\right) E w_{\rm f}/f_{\rm t}`. Since :math:`q` scales the whole yield surface, crack opening also enlarges the cap and compaction also enlarges the main ellipse. Damage depends on crack opening only and is
+
+.. math::
+
+   \omega = 1 - \dfrac{\exp\left(-\dfrac{h \kappa_{\rm o}}{\mu w_{\rm f}}\right)}{q_{\rm o}}
+
+where :math:`q_{\rm o}` is the term in square brackets, so that damage starts from zero if an element opens after compaction.
+
 By default, damage reduces the normal stress in both tension and compression. If the parameter :param:`closure` (:math:`\sigma_{\rm cl}`) is given, the normal stress is
 
 .. math::
@@ -244,7 +258,7 @@ The model parameters are summarised in :numref:`latticeplastdam_table`.
    |                    | :elemparam:`wf{rn}` :optelemparam:`ft1{rn}` :optelemparam:`wf1{rn}`                          |
    |                    | :optelemparam:`ahard{rn}` :optelemparam:`damage{in}` :optelemparam:`sub{in}`                 |
    |                    | :optelemparam:`tol{rn}` :optelemparam:`iter{in}` :optelemparam:`closure{rn}`                 |
-   |                    | :optelemparam:`deldamage{rn}`                                                                |
+   |                    | :optelemparam:`mu{rn}` :optelemparam:`deldamage{rn}`                                         |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Parameters         | - material number                                                                            |
    |                    | - :param:`d` material density                                                                |
@@ -269,8 +283,11 @@ The model parameters are summarised in :numref:`latticeplastdam_table`.
    |                    | - :optparam:`wf1` displacement threshold related to softening type 1. Default is wf1=0.1 wf. |
    |                    | - :optparam:`ft1` stress threshold related to softening type 1. Optional parameter. Default  |
    |                    |   is ft1=0.15 ft.                                                                            |
-   |                    | - :optparam:`ahard` displacement threshold related to fracture energy used in all three      |
-   |                    |   softening types. Default value is 0.1                                                      |
+   |                    | - :optparam:`ahard` plastic strain which controls the exponential hardening. Default value   |
+   |                    |   is 0.1. If :param:`mu` is given, it is used for compaction only.                           |
+   |                    | - :optparam:`mu` permanent share of the crack opening after unloading to zero stress, which  |
+   |                    |   is then independent of the element length. Must be smaller than 1 and requires stype 0.    |
+   |                    |   Default is 0 (not used).                                                                   |
    |                    | - :optparam:`damage` flag to switch on and off damage. Default value is 1, which considers   |
    |                    |   damage.                                                                                    |
    |                    | - :optparam:`sub` maximum number of subincrementations in the plasticity part. Default is    |
@@ -518,7 +535,7 @@ The model description and parameters are summarized in :numref:`latticeplasticda
    |                    | :elemparam:`wf{rn}` :optelemparam:`ft1{rn}` :optelemparam:`wf1{rn}`                          |
    |                    | :optelemparam:`ahard{rn}` :optelemparam:`damage{in}` :optelemparam:`sub{in}`                 |
    |                    | :optelemparam:`tol{rn}` :optelemparam:`iter{in}` :optelemparam:`closure{rn}`                 |
-   |                    | :optelemparam:`deldamage{rn}`                                                                |
+   |                    | :optelemparam:`mu{rn}` :optelemparam:`deldamage{rn}`                                         |
    +--------------------+----------------------------------------------------------------------------------------------+
    | Parameters         | - material number                                                                            |
    |                    | - :param:`viscomat` material number for viscoelastic material                                |
@@ -543,8 +560,11 @@ The model description and parameters are summarized in :numref:`latticeplasticda
    |                    | - :optparam:`wf1` displacement threshold related to softening type 1. Default is wf1=0.1 wf. |
    |                    | - :optparam:`ft1` stress threshold related to softening type 1. Optional parameter. Default  |
    |                    |   is ft1=0.15 ft.                                                                            |
-   |                    | - :optparam:`ahard` displacement threshold related to fracture energy used in all three      |
-   |                    |   softening types. Default value is 0.1                                                      |
+   |                    | - :optparam:`ahard` plastic strain which controls the exponential hardening. Default value   |
+   |                    |   is 0.1. If :param:`mu` is given, it is used for compaction only.                           |
+   |                    | - :optparam:`mu` permanent share of the crack opening after unloading to zero stress, which  |
+   |                    |   is then independent of the element length. Must be smaller than 1 and requires stype 0.    |
+   |                    |   Default is 0 (not used).                                                                   |
    |                    | - :optparam:`damage` flag to switch on and off damage. Default value is 1, which considers   |
    |                    |   damage.                                                                                    |
    |                    | - :optparam:`sub` maximum number of subincrementations in the plasticity part. Default is    |
